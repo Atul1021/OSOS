@@ -51,7 +51,6 @@ const PERMISSION_TREE: ModuleGroup[] = [
         children: [
           { key: 'student-approvals', label: 'Student Approvals', codes: { view: 'enrolment:view', create: 'enrolment:create', edit: 'enrolment:approve', delete: 'enrolment:reject' } },
           { key: 'centre-approvals', label: 'Centre Approvals', codes: { view: 'schools:view', create: 'schools:create', edit: 'schools:manage', delete: 'schools:delete' } },
-          { key: 'content-approvals', label: 'Content Approvals', codes: { view: 'content:view', edit: 'content:approve', delete: 'content:reject' } },
         ],
       },
       {

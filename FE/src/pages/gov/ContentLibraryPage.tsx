@@ -60,21 +60,14 @@ function fileIcon(mime: string, name: string) {
   return <FileText className="h-4 w-4 text-[#0B7A75]" />
 }
 
-function stageBadge(stage: ContentLibraryItem['reviewStage']) {
-  if (stage === 'APPROVED') return 'bg-emerald-50 text-emerald-700 ring-emerald-200'
-  if (stage === 'REJECTED') return 'bg-rose-50 text-rose-700 ring-rose-200'
-  if (stage === 'DRAFT') return 'bg-slate-100 text-slate-600 ring-slate-200'
-  return 'bg-amber-50 text-amber-700 ring-amber-200'
-}
-
 export function ContentLibraryPage() {
   const notify = useAppStore((s) => s.notify)
 
-  const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid')
+  const [viewMode, setViewMode] = useState<'grid' | 'table'>('table')
   const [stageChip, setStageChip] = useState<string>('')
   const [dragActive, setDragActive] = useState(false)
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(9)
+  const [pageSize, setPageSize] = useState(10)
   const [sessions, setSessions] = useState<SyllabusMetaSession[]>([])
   const [grades, setGrades] = useState<SyllabusMetaGrade[]>([])
   const [subjects, setSubjects] = useState<SyllabusMetaSubject[]>([])
@@ -188,6 +181,20 @@ export function ContentLibraryPage() {
     }
     setFile(picked)
     setFileError('')
+
+    // Auto-fill Title from filename if empty
+    if (!title.trim()) {
+      const base = picked.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim()
+      if (base) setTitle(base)
+    }
+    // Auto-detect Content Type from file extension
+    const ext = `.${lower.split('.').pop() ?? ''}`
+    const matchedType = types.find((t) =>
+      t.allowedExtensions.some((allowed) => allowed.toLowerCase() === ext),
+    )
+    if (matchedType) {
+      setFormTypeId(matchedType.id)
+    }
     return true
   }
 
@@ -375,10 +382,6 @@ export function ContentLibraryPage() {
     [outcomes, formGradeId, formSubjectId, formChapterId],
   )
 
-  const approvedCount = items.filter((i) => i.reviewStage === 'APPROVED').length
-  const pendingCount = items.filter((i) => i.reviewStage === 'PENDING_REVIEW').length
-  const rejectedCount = items.filter((i) => i.reviewStage === 'REJECTED').length
-  const draftCount = items.filter((i) => i.reviewStage === 'DRAFT').length
   const pagedItems = useMemo(
     () => items.slice((page - 1) * pageSize, page * pageSize),
     [items, page, pageSize],
@@ -451,8 +454,8 @@ export function ContentLibraryPage() {
           </div>
         </div>
 
-        {/* Row 2: Inline Filter Dropdowns (including Status) */}
-        <div className="grid grid-cols-2 gap-2 border-b border-slate-100 bg-slate-50/50 px-4 py-2 sm:grid-cols-3 lg:grid-cols-6">
+        {/* Row 2: Inline Filter Dropdowns (Session, Grade, Subject, Type) */}
+        <div className="grid grid-cols-2 gap-2 border-b border-slate-100 bg-slate-50/50 px-4 py-2 sm:grid-cols-4">
           <SelectDropdown
             size="sm"
             value={sessionFilter}
@@ -490,46 +493,20 @@ export function ContentLibraryPage() {
               setPage(1)
             }}
           />
-          <SelectDropdown
-            size="sm"
-            value={categoryFilter}
-            placeholder="All Categories"
-            options={[{ value: '', label: 'All Categories' }, ...categories.map((c) => ({ value: c.id, label: c.name }))]}
-            onChange={(v) => {
-              setCategoryFilter(v)
-              setPage(1)
-            }}
-          />
-          <SelectDropdown
-            size="sm"
-            value={typeFilter}
-            placeholder="All Types"
-            options={[{ value: '', label: 'All Types' }, ...types.map((t) => ({ value: t.id, label: t.name }))]}
-            onChange={(v) => {
-              setTypeFilter(v)
-              setPage(1)
-            }}
-          />
           <div className="flex items-center gap-1.5">
             <div className="flex-1">
               <SelectDropdown
                 size="sm"
-                value={stageChip}
-                placeholder={`All Statuses (${items.length})`}
-                options={[
-                  { value: '', label: `All Statuses (${items.length})` },
-                  { value: 'APPROVED', label: `Approved (${approvedCount})` },
-                  { value: 'PENDING_REVIEW', label: `Pending (${pendingCount})` },
-                  { value: 'REJECTED', label: `Rejected (${rejectedCount})` },
-                  { value: 'DRAFT', label: `Draft (${draftCount})` },
-                ]}
+                value={typeFilter}
+                placeholder="All Types"
+                options={[{ value: '', label: 'All Types' }, ...types.map((t) => ({ value: t.id, label: t.name }))]}
                 onChange={(v) => {
-                  setStageChip(v)
+                  setTypeFilter(v)
                   setPage(1)
                 }}
               />
             </div>
-            {(q || sessionFilter || gradeFilter || subjectFilter || categoryFilter || typeFilter || stageChip) && (
+            {(q || sessionFilter || gradeFilter || subjectFilter || typeFilter) && (
               <button
                 type="button"
                 onClick={() => {
@@ -583,8 +560,8 @@ export function ContentLibraryPage() {
                             </div>
                           </div>
                         </div>
-                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${stageBadge(item.reviewStage)}`}>
-                          {item.reviewStage.replace('_', ' ')}
+                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${item.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-slate-100 text-slate-600 ring-slate-200'}`}>
+                          {item.status === 'ACTIVE' ? 'Active' : 'Inactive'}
                         </span>
                       </div>
 
@@ -666,10 +643,9 @@ export function ContentLibraryPage() {
                 <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
                   <th className="px-3 py-2.5">Code &amp; Title</th>
                   <th className="px-3 py-2.5">Syllabus Mapping</th>
-                  <th className="px-3 py-2.5">Category &amp; Type</th>
+                  <th className="px-3 py-2.5">Content Type</th>
                   <th className="px-3 py-2.5">LOs &amp; Tags</th>
                   <th className="px-3 py-2.5">Version</th>
-                  <th className="px-3 py-2.5">Review</th>
                   <th className="px-3 py-2.5">Status</th>
                   <th className="px-3 py-2.5 text-right">Actions</th>
                 </tr>
@@ -704,8 +680,7 @@ export function ContentLibraryPage() {
                         </div>
                       </td>
                       <td className="px-3 py-2.5">
-                        <div className="font-medium text-slate-800">{item.category?.name ?? '—'}</div>
-                        <div className="text-[11px] text-slate-500">{item.contentType?.name ?? '—'}</div>
+                        <div className="font-medium text-slate-800">{item.contentType?.name ?? '—'}</div>
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="flex flex-wrap gap-1">
@@ -732,11 +707,6 @@ export function ContentLibraryPage() {
                         >
                           v{item.currentVersion}.0 ({item.versions.length})
                         </button>
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${stageBadge(item.reviewStage)}`}>
-                          {item.reviewStage.replace('_', ' ')}
-                        </span>
                       </td>
                       <td className="px-3 py-2.5">
                         <button
@@ -839,8 +809,129 @@ export function ContentLibraryPage() {
               </div>
 
               <div className="grid grid-cols-1 gap-4 overflow-y-auto p-5 text-xs lg:grid-cols-12">
-                {/* Left Column: File + Basic Details */}
+                {/* Left Column: 1. Systematic Academic & Syllabus Mapping */}
+                <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 lg:col-span-6">
+                  <div className="text-[11px] font-bold tracking-wider text-[#0B7A75] uppercase">
+                    1. Academic &amp; Syllabus Mapping
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block font-semibold text-slate-700">Academic Session</label>
+                      <SelectDropdown
+                        size="sm"
+                        value={formSessionId}
+                        placeholder="All Sessions"
+                        options={[{ value: '', label: 'All Sessions' }, ...sessions.map((s) => ({ value: s.id, label: s.name }))]}
+                        onChange={setFormSessionId}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">Course / Grade *</label>
+                      <SelectDropdown
+                        size="sm"
+                        value={formGradeId}
+                        placeholder="Select Grade"
+                        options={grades.map((g) => ({ value: g.id, label: `${g.name} (${g.code})` }))}
+                        onChange={(v) => {
+                          setFormGradeId(v)
+                          setFormSubjectId('')
+                          setFormChapterId('')
+                          setFormTopicId('')
+                          setFormSubtopicId('')
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">Subject *</label>
+                      <SelectDropdown
+                        size="sm"
+                        searchable
+                        value={formSubjectId}
+                        placeholder="Select Subject"
+                        options={formSubjects.map((s) => ({ value: s.id, label: `${s.name} (${s.code})` }))}
+                        onChange={(v) => {
+                          setFormSubjectId(v)
+                          setFormChapterId('')
+                          setFormTopicId('')
+                          setFormSubtopicId('')
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">Chapter</label>
+                      <SelectDropdown
+                        size="sm"
+                        value={formChapterId}
+                        placeholder="Select Chapter"
+                        options={formChapters.map((c) => ({ value: c.id, label: c.title }))}
+                        onChange={(v) => {
+                          setFormChapterId(v)
+                          setFormTopicId('')
+                          setFormSubtopicId('')
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">Topic</label>
+                      <SelectDropdown
+                        size="sm"
+                        disabled={!formChapterId}
+                        value={formTopicId}
+                        placeholder="Select Topic"
+                        options={formTopics.map((t) => ({ value: t.id, label: t.title }))}
+                        onChange={(v) => {
+                          setFormTopicId(v)
+                          setFormSubtopicId('')
+                        }}
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block font-semibold text-slate-700">Subtopic</label>
+                      <SelectDropdown
+                        size="sm"
+                        disabled={!formTopicId}
+                        value={formSubtopicId}
+                        placeholder="Select Subtopic"
+                        options={formSubtopics.map((s) => ({ value: s.id, label: s.title }))}
+                        onChange={setFormSubtopicId}
+                      />
+                    </div>
+                  </div>
+
+                  {formOutcomes.length > 0 && (
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">
+                        Applicable Learning Outcomes (LOs)
+                      </label>
+                      <div className="max-h-24 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2">
+                        {formOutcomes.map((lo) => {
+                          const checked = formLoIds.includes(lo.id)
+                          return (
+                            <label key={lo.id} className="flex cursor-pointer items-start gap-2 rounded p-1 hover:bg-slate-50">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setFormLoIds((prev) => (checked ? prev.filter((x) => x !== lo.id) : [...prev, lo.id]))
+                                }
+                              />
+                              <span>
+                                <strong className="font-mono text-[#0B7A75]">{lo.code}</strong> — {lo.description}
+                              </span>
+                            </label>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Right Column: 2. File & Content Details */}
                 <div className="space-y-3 lg:col-span-6">
+                  <div className="text-[11px] font-bold tracking-wider text-[#0B7A75] uppercase">
+                    2. File &amp; Content Details
+                  </div>
                   {!editingItem && (
                     <div>
                       <label className="mb-1 block font-semibold text-slate-700">
@@ -893,30 +984,7 @@ export function ContentLibraryPage() {
                     />
                   </div>
 
-                  <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Description</label>
-                    <textarea
-                      rows={2}
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      placeholder="Brief overview of the learning material…"
-                      className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-[#0B7A75]"
-                    />
-                  </div>
-
                   <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="mb-1 block font-semibold text-slate-700">Content Category</label>
-                      <SelectDropdown
-                        size="sm"
-                        value={formCategoryId}
-                        placeholder="Select Category"
-                        options={categories
-                          .filter((c) => c.status === 'ACTIVE')
-                          .map((c) => ({ value: c.id, label: c.name }))}
-                        onChange={setFormCategoryId}
-                      />
-                    </div>
                     <div>
                       <label className="mb-1 block font-semibold text-slate-700">Content Type</label>
                       <SelectDropdown
@@ -947,134 +1015,28 @@ export function ContentLibraryPage() {
                         onChange={setLanguage}
                       />
                     </div>
-                    <div>
-                      <label className="mb-1 block font-semibold text-slate-700">Tags (comma-separated)</label>
-                      <input
-                        value={tagsText}
-                        onChange={(e) => setTagsText(e.target.value)}
-                        placeholder="e.g., algebra, revision"
-                        className="h-9 w-full rounded-lg border border-slate-200 px-3 outline-none focus:border-[#0B7A75]"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Right Column: Session, Syllabus Hierarchy & LOs */}
-                <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 lg:col-span-6">
-                  <div className="text-[11px] font-bold tracking-wider text-[#0B7A75] uppercase">
-                    Map to Academic Session &amp; Syllabus Hierarchy
                   </div>
 
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block font-semibold text-slate-700">Academic Session</label>
-                      <SelectDropdown
-                        size="sm"
-                        value={formSessionId}
-                        placeholder="All Sessions"
-                        options={[{ value: '', label: 'All Sessions' }, ...sessions.map((s) => ({ value: s.id, label: s.name }))]}
-                        onChange={setFormSessionId}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block font-semibold text-slate-700">Course / Grade *</label>
-                      <SelectDropdown
-                        size="sm"
-                        value={formGradeId}
-                        placeholder="Select Grade"
-                        options={grades.map((g) => ({ value: g.id, label: `${g.name} (${g.code})` }))}
-                        onChange={(v) => {
-                          setFormGradeId(v)
-                          setFormSubjectId('')
-                          setFormChapterId('')
-                          setFormTopicId('')
-                          setFormSubtopicId('')
-                        }}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block font-semibold text-slate-700">Subject *</label>
-                      <SelectDropdown
-                        size="sm"
-                        searchable
-                        value={formSubjectId}
-                        placeholder="Select Subject"
-                        options={formSubjects.map((s) => ({ value: s.id, label: `${s.name} (${s.code})` }))}
-                        onChange={(v) => {
-                          setFormSubjectId(v)
-                          setFormChapterId('')
-                          setFormTopicId('')
-                          setFormSubtopicId('')
-                        }}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block font-semibold text-slate-700">Chapter</label>
-                      <SelectDropdown
-                        size="sm"
-                        value={formChapterId}
-                        placeholder="Optional"
-                        options={[{ value: '', label: 'Optional' }, ...formChapters.map((c) => ({ value: c.id, label: c.title }))]}
-                        onChange={(v) => {
-                          setFormChapterId(v)
-                          setFormTopicId('')
-                          setFormSubtopicId('')
-                        }}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block font-semibold text-slate-700">Topic</label>
-                      <SelectDropdown
-                        size="sm"
-                        disabled={!formChapterId}
-                        value={formTopicId}
-                        placeholder="Optional"
-                        options={[{ value: '', label: 'Optional' }, ...formTopics.map((t) => ({ value: t.id, label: t.title }))]}
-                        onChange={(v) => {
-                          setFormTopicId(v)
-                          setFormSubtopicId('')
-                        }}
-                      />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block font-semibold text-slate-700">Subtopic</label>
-                      <SelectDropdown
-                        size="sm"
-                        disabled={!formTopicId}
-                        value={formSubtopicId}
-                        placeholder="Optional"
-                        options={[{ value: '', label: 'Optional' }, ...formSubtopics.map((s) => ({ value: s.id, label: s.title }))]}
-                        onChange={setFormSubtopicId}
-                      />
-                    </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Tags (comma-separated)</label>
+                    <input
+                      value={tagsText}
+                      onChange={(e) => setTagsText(e.target.value)}
+                      placeholder="e.g., algebra, revision"
+                      className="h-9 w-full rounded-lg border border-slate-200 px-3 outline-none focus:border-[#0B7A75]"
+                    />
                   </div>
 
-                  {formOutcomes.length > 0 && (
-                    <div>
-                      <label className="mb-1 block font-semibold text-slate-700">
-                        Applicable Learning Outcomes (LOs)
-                      </label>
-                      <div className="max-h-24 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2">
-                        {formOutcomes.map((lo) => {
-                          const checked = formLoIds.includes(lo.id)
-                          return (
-                            <label key={lo.id} className="flex cursor-pointer items-start gap-2 rounded p-1 hover:bg-slate-50">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() =>
-                                  setFormLoIds((prev) => (checked ? prev.filter((x) => x !== lo.id) : [...prev, lo.id]))
-                                }
-                              />
-                              <span>
-                                <strong className="font-mono text-[#0B7A75]">{lo.code}</strong> — {lo.description}
-                              </span>
-                            </label>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  )}
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Description</label>
+                    <textarea
+                      rows={2}
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="Brief overview of the learning material…"
+                      className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-[#0B7A75]"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1113,60 +1075,85 @@ export function ContentLibraryPage() {
         )}
 
       {/* Preview Modal */}
-      {previewData && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-          <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">
-                  {previewData.isPreSubmit ? 'Pre-Submission Preview: ' : ''}
-                  {previewData.title}
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  {previewData.fileName} {previewData.metaSummary ? `· ${previewData.metaSummary}` : ''}
-                </p>
-              </div>
-              <button type="button" onClick={closePreview} className="rounded p-1 text-slate-400 hover:bg-slate-100">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-auto bg-slate-100 p-4">
-              {previewData.mimeType.startsWith('image/') || /\.(png|jpg|jpeg|webp|svg)$/i.test(previewData.fileName) ? (
-                <img src={previewData.url} alt={previewData.title} className="mx-auto max-h-[70vh] rounded-lg object-contain shadow" />
-              ) : previewData.mimeType.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(previewData.fileName) ? (
-                <video src={previewData.url} controls className="mx-auto max-h-[70vh] w-full rounded-lg bg-black shadow" />
-              ) : previewData.mimeType.startsWith('audio/') || /\.(mp3|wav|ogg|m4a)$/i.test(previewData.fileName) ? (
-                <div className="mx-auto max-w-md rounded-xl bg-white p-6 text-center shadow">
-                  <Music className="mx-auto mb-3 h-10 w-10 text-[#0B7A75]" />
-                  <audio src={previewData.url} controls className="w-full" />
-                </div>
-              ) : previewData.mimeType === 'application/pdf' || previewData.fileName.toLowerCase().endsWith('.pdf') ? (
-                <iframe src={previewData.url} title={previewData.title} className="h-[72vh] w-full rounded-lg border bg-white" />
-              ) : (
-                <div className="mx-auto max-w-md rounded-xl bg-white p-6 text-center shadow">
-                  <FileText className="mx-auto mb-2 h-10 w-10 text-[#0B7A75]" />
-                  <div className="text-sm font-bold text-slate-900">{previewData.fileName}</div>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Browser inline preview is unavailable for this document format. You can download and open it locally.
+      {previewData &&
+        createPortal(
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+            <div className="flex max-h-[86vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {previewData.isPreSubmit ? 'Pre-Submission Preview: ' : ''}
+                    {previewData.title}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {previewData.fileName} {previewData.metaSummary ? `· ${previewData.metaSummary}` : ''}
                   </p>
+                </div>
+                <div className="flex items-center gap-2">
                   <a
                     href={previewData.url}
                     download={previewData.fileName}
-                    className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0B7A75] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096460]"
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
-                    Download File
+                    Download
                   </a>
+                  <button
+                    type="button"
+                    onClick={closePreview}
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
                 </div>
-              )}
+              </div>
+              <div className="flex-1 overflow-auto bg-slate-100 p-4">
+                {previewData.mimeType.startsWith('image/') || /\.(png|jpg|jpeg|webp|svg)$/i.test(previewData.fileName) ? (
+                  <img src={previewData.url} alt={previewData.title} className="mx-auto max-h-[68vh] rounded-lg object-contain shadow" />
+                ) : previewData.mimeType.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(previewData.fileName) ? (
+                  <video src={previewData.url} controls className="mx-auto max-h-[68vh] w-full rounded-lg bg-black shadow" />
+                ) : previewData.mimeType.startsWith('audio/') || /\.(mp3|wav|ogg|m4a)$/i.test(previewData.fileName) ? (
+                  <div className="mx-auto max-w-md rounded-xl bg-white p-6 text-center shadow">
+                    <Music className="mx-auto mb-3 h-10 w-10 text-[#0B7A75]" />
+                    <audio src={previewData.url} controls className="w-full" />
+                  </div>
+                ) : previewData.mimeType === 'application/pdf' || previewData.fileName.toLowerCase().endsWith('.pdf') ? (
+                  <iframe src={previewData.url} title={previewData.title} className="h-[68vh] w-full rounded-lg border bg-white" />
+                ) : (
+                  <div className="mx-auto max-w-md rounded-xl bg-white p-6 text-center shadow">
+                    <FileText className="mx-auto mb-2 h-10 w-10 text-[#0B7A75]" />
+                    <div className="text-sm font-bold text-slate-900">{previewData.fileName}</div>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Browser inline preview is unavailable for this document format. You can download and open it locally.
+                    </p>
+                    <a
+                      href={previewData.url}
+                      download={previewData.fileName}
+                      className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0B7A75] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096460]"
+                    >
+                      Download File
+                    </a>
+                  </div>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center justify-end border-t border-slate-200 bg-slate-50/70 px-5 py-2.5">
+                <button
+                  type="button"
+                  onClick={closePreview}
+                  className="rounded-lg border border-slate-200 bg-white px-4 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Close Preview
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
 
       {/* Version History Modal */}
-      {versionModalItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+      {versionModalItem &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+            <div className="flex max-h-[86vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Version History — {versionModalItem.title}</h3>
@@ -1234,7 +1221,8 @@ export function ContentLibraryPage() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       <ModuleLogDrawer open={logsOpen} onClose={() => setLogsOpen(false)} />

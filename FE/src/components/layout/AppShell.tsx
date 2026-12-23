@@ -115,7 +115,6 @@ function iconFor(label: string, i: number): LucideIcon {
     'Question Bank': FileText,
     'Learning Analytics': Activity,
     'School Registry': School,
-    'Content Approvals': FileCheck2,
     'Admin Hierarchy': Layers3,
     'Master Management': Database,
     'Role Management': ShieldCheck,
@@ -139,7 +138,7 @@ function iconFor(label: string, i: number): LucideIcon {
 
 const SIDEBAR_SUBMENUS: Record<string, string[]> = {
   'Access Management': ['User Management', 'Role Management', 'Master Management', 'Registration Management', 'SMS Management'],
-  Approvals: ['Student Approvals', 'Centre Approvals', 'Content Approvals'],
+  Approvals: ['Student Approvals', 'Centre Approvals'],
   Administration: ['Student Enrolment', 'School Registry'],
   'District Network': ['School Registry', 'Student Enrolment'],
   'Block Centres': ['School Registry', 'Student Enrolment'],

@@ -289,7 +289,7 @@ contentLibraryRouter.post('/items', requirePermission('content:create'), (req, r
       categoryId: z.string().optional(),
       contentTypeId: z.string().optional(),
       learningOutcomeIds: z.string().optional(),
-      reviewStage: z.enum(['DRAFT', 'PENDING_REVIEW']).default('PENDING_REVIEW'),
+      reviewStage: z.enum(['DRAFT', 'PENDING_REVIEW', 'APPROVED']).default('APPROVED'),
     })
 
     const parsed = schema.safeParse(req.body)
@@ -437,13 +437,14 @@ contentLibraryRouter.patch('/items/:id', requirePermission('content:create'), as
     })
   })
 
+  const onlyStatusToggle = Object.keys(rest).length === 1 && rest.status !== undefined && learningOutcomeIds === undefined
   await recordAuditEvent({
     req,
     module: 'content',
-    action: 'UPDATE_CONTENT_ITEM',
+    action: onlyStatusToggle ? 'TOGGLE_CONTENT_STATUS' : 'UPDATE_CONTENT_ITEM',
     recordId: id,
-    previousValue: { title: existing.title, status: existing.status },
-    updatedValue: { title: updated.title, status: updated.status },
+    previousValue: { code: existing.code, title: existing.title, status: existing.status },
+    updatedValue: { code: existing.code, title: updated.title, status: updated.status },
   })
   res.json({ ok: true, item: updated })
 })
@@ -480,7 +481,7 @@ contentLibraryRouter.post('/items/:id/versions', requirePermission('content:crea
         fileName: req.file.originalname,
         mimeType: req.file.mimetype || 'application/octet-stream',
         fileSize: req.file.size,
-        reviewStage: 'PENDING_REVIEW',
+        reviewStage: 'APPROVED',
         versions: {
           create: {
             versionNumber: nextVersion,

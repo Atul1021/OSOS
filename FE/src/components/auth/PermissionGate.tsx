@@ -16,7 +16,6 @@ export const SIDEBAR_PERMISSION_MAP: Record<string, string> = {
   Approvals: 'enrolment:view',
   'Student Approvals': 'enrolment:view',
   'Centre Approvals': 'schools:view',
-  'Content Approvals': 'content:approve',
   Schools: 'schools:view',
   Organizations: 'schools:view',
   Helpdesk: 'helpdesk:view',
@@ -53,7 +52,6 @@ export const ROUTE_PERMISSION_MAP: Record<string, string> = {
   'syllabus-hierarchy': 'syllabus:view',
   'content-library': 'content:view',
   'centre-approvals': 'schools:view',
-  'content-approvals': 'content:approve',
 }
 
 export function usePermissionCheck() {

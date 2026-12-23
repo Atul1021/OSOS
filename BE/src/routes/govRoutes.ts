@@ -303,12 +303,15 @@ govRouter.get('/audit-trail', async (req, res) => {
         [a.user?.profile?.firstName, a.user?.profile?.lastName].filter(Boolean).join(' ') ||
         a.activeRole
       const upd = (a.updatedValue && typeof a.updatedValue === 'object' ? a.updatedValue : {}) as Record<string, unknown>
+      const prev = (a.previousValue && typeof a.previousValue === 'object' ? a.previousValue : {}) as Record<string, unknown>
       const stuMatch = a.recordId ? studentMap.get(a.recordId) : undefined
       const schMatch = a.recordId ? schoolMap.get(a.recordId) : undefined
       const targetName =
         stuMatch?.name ||
         schMatch?.name ||
         (typeof upd.name === 'string' && upd.name) ||
+        (typeof upd.title === 'string' && upd.title) ||
+        (typeof prev.title === 'string' && prev.title) ||
         (typeof upd.studentName === 'string' && upd.studentName) ||
         (typeof upd.centreName === 'string' && upd.centreName) ||
         null
@@ -318,6 +321,7 @@ govRouter.get('/audit-trail', async (req, res) => {
         (typeof upd.centreCode === 'string' && upd.centreCode) ||
         (typeof upd.usid === 'string' && `USID: ${upd.usid}`) ||
         (typeof upd.code === 'string' && upd.code) ||
+        (typeof prev.code === 'string' && prev.code) ||
         null
 
       return {

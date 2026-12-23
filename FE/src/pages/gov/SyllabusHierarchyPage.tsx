@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
 import {
   BookOpen,
   ChevronDown,
@@ -146,12 +147,15 @@ export function SyllabusHierarchyPage() {
     try {
       if (nodeModal.kind === 'chapter') {
         if (nodeModal.mode === 'create') {
+          const subjectChapterCount = chapters.filter(
+            (c) => c.gradeId === nodeModal.gradeId && c.subjectId === nodeModal.subjectId,
+          ).length
           await createChapterApi({
             gradeId: nodeModal.gradeId,
             subjectId: nodeModal.subjectId,
             title: nodeModal.title,
             description: nodeModal.description || undefined,
-            displayOrder: nodeModal.displayOrder,
+            displayOrder: subjectChapterCount + 1,
           })
           notify('Chapter created successfully')
         } else if (nodeModal.id) {
@@ -263,46 +267,27 @@ export function SyllabusHierarchyPage() {
   }, [loModalTopics, loModal?.topicId])
 
   return (
-    <div className="space-y-4">
-      {/* Header & Summary */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-          <div className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">Chapters</div>
-          <div className="mt-1 text-2xl font-bold text-slate-900">{chapters.length}</div>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-          <div className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">Topics</div>
-          <div className="mt-1 text-2xl font-bold text-slate-900">{totalTopics}</div>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-          <div className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">Subtopics</div>
-          <div className="mt-1 text-2xl font-bold text-slate-900">{totalSubtopics}</div>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-          <div className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">Learning Outcomes</div>
-          <div className="mt-1 text-2xl font-bold text-[#0B7A75]">{outcomes.length}</div>
-        </div>
-      </div>
-
-      {/* Tabs + Toolbar */}
+    <div className="space-y-3">
+      {/* Main Card */}
       <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-          <div className="flex items-center gap-2">
+        {/* Row 1: Tabs + Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => setTab('hierarchy')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
-                tab === 'hierarchy' ? 'bg-[#0B7A75] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                tab === 'hierarchy' ? 'bg-[#0B7A75] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
               <Layers3 className="h-3.5 w-3.5" />
-              Hierarchy Builder (Chapter → Topic → Subtopic)
+              Hierarchy ({chapters.length})
             </button>
             <button
               type="button"
               onClick={() => setTab('outcomes')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
-                tab === 'outcomes' ? 'bg-[#0B7A75] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                tab === 'outcomes' ? 'bg-[#0B7A75] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
               <Target className="h-3.5 w-3.5" />
@@ -311,18 +296,21 @@ export function SyllabusHierarchyPage() {
           </div>
 
           <div className="flex items-center gap-2">
+            <span className="hidden text-[11px] text-slate-500 md:inline">
+              {chapters.length} Ch · {totalTopics} Topics · {totalSubtopics} Subtopics
+            </span>
             <button
               type="button"
               onClick={() => setLogsOpen(true)}
               title="Syllabus Activity Log"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
             >
               <History className="h-4 w-4" />
             </button>
             <button
               type="button"
               onClick={() => void loadData()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               <RefreshCw className="h-3.5 w-3.5" /> Refresh
             </button>
@@ -341,7 +329,7 @@ export function SyllabusHierarchyPage() {
                     displayOrder: chapters.length + 1,
                   })
                 }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B7A75] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#096460]"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B7A75] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#096460]"
               >
                 <Plus className="h-3.5 w-3.5" /> Add Chapter
               </button>
@@ -361,7 +349,7 @@ export function SyllabusHierarchyPage() {
                     bloomLevel: 'Understand',
                   })
                 }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B7A75] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#096460]"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B7A75] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#096460]"
               >
                 <Plus className="h-3.5 w-3.5" /> Add Learning Outcome
               </button>
@@ -369,10 +357,10 @@ export function SyllabusHierarchyPage() {
           </div>
         </div>
 
-        {/* Filter Bar */}
-        <div className="grid grid-cols-1 gap-3 border-b border-slate-100 bg-slate-50/60 px-4 py-3 sm:grid-cols-4">
+        {/* Row 2: Search & Inline Dropdowns */}
+        <div className="grid grid-cols-1 gap-2 border-b border-slate-100 bg-slate-50/50 px-4 py-2 sm:grid-cols-4">
           <div className="relative sm:col-span-2">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input
               value={search}
               onChange={(e) => {
@@ -380,7 +368,7 @@ export function SyllabusHierarchyPage() {
                 setLoPage(1)
               }}
               placeholder={tab === 'hierarchy' ? 'Search chapters, topics, or subtopics…' : 'Search LO code, description, or Bloom level…'}
-              className="h-9 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-xs outline-none focus:border-[#0B7A75]"
+              className="h-9 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-8 text-xs outline-none focus:border-[#0B7A75]"
             />
           </div>
           <SelectDropdown
@@ -394,20 +382,39 @@ export function SyllabusHierarchyPage() {
               setLoPage(1)
             }}
           />
-          <SelectDropdown
-            size="sm"
-            searchable
-            value={subjectFilter}
-            placeholder="All Subjects"
-            options={[
-              { value: '', label: 'All Subjects' },
-              ...filteredSubjects.map((s) => ({ value: s.id, label: `${s.name} (${s.code})` })),
-            ]}
-            onChange={(v) => {
-              setSubjectFilter(v)
-              setLoPage(1)
-            }}
-          />
+          <div className="flex items-center gap-1.5">
+            <div className="flex-1">
+              <SelectDropdown
+                size="sm"
+                searchable
+                value={subjectFilter}
+                placeholder="All Subjects"
+                options={[
+                  { value: '', label: 'All Subjects' },
+                  ...filteredSubjects.map((s) => ({ value: s.id, label: `${s.name} (${s.code})` })),
+                ]}
+                onChange={(v) => {
+                  setSubjectFilter(v)
+                  setLoPage(1)
+                }}
+              />
+            </div>
+            {(search || gradeFilter || subjectFilter) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('')
+                  setGradeFilter('')
+                  setSubjectFilter('')
+                  setLoPage(1)
+                }}
+                title="Clear filters"
+                className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg bg-rose-50 px-2.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Body */}
@@ -418,27 +425,7 @@ export function SyllabusHierarchyPage() {
             chapters.length === 0 ? (
               <EmptyState
                 title="No Syllabus Chapters Yet"
-                description="Start building the Course / Grade → Subject → Chapter → Topic → Subtopic tree."
-                action={
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setNodeModal({
-                        open: true,
-                        kind: 'chapter',
-                        mode: 'create',
-                        gradeId: gradeFilter || grades[1]?.id || grades[0]?.id || '',
-                        subjectId: subjectFilter || filteredSubjects[0]?.id || '',
-                        title: '',
-                        description: '',
-                        displayOrder: 1,
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B7A75] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096460]"
-                  >
-                    <Plus className="h-3.5 w-3.5" /> Add Chapter
-                  </button>
-                }
+                description="Use + Add Chapter above to build the Course / Grade → Subject → Chapter → Topic → Subtopic tree."
               />
             ) : (
               <div className="space-y-3">
@@ -463,6 +450,9 @@ export function SyllabusHierarchyPage() {
                               <span className="text-sm font-bold text-slate-900">{ch.title}</span>
                               <span className="rounded-full bg-slate-200/70 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-700">
                                 {ch.grade.name} · {ch.subject.name}
+                              </span>
+                              <span className="rounded-full bg-[#eef8f6] px-2 py-0.5 text-[10px] font-semibold text-[#0B7A75]">
+                                {ch._count?.contentItems ?? 0} Materials
                               </span>
                             </div>
                             {ch.description && <p className="mt-0.5 text-[11px] text-slate-500">{ch.description}</p>}
@@ -763,250 +753,202 @@ export function SyllabusHierarchyPage() {
       </div>
 
       {/* Add/Edit Chapter/Topic/Subtopic Modal */}
-      {nodeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs">
-          <form onSubmit={handleSaveNode} className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-              <h3 className="text-sm font-bold text-slate-900 capitalize">
-                {nodeModal.mode === 'create' ? 'Add' : 'Edit'} {nodeModal.kind}
-              </h3>
-              <button type="button" onClick={() => setNodeModal(null)} className="rounded p-1 text-slate-400 hover:bg-slate-100">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="space-y-3 p-5 text-xs">
-              {nodeModal.kind === 'chapter' && nodeModal.mode === 'create' && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Course / Grade *</label>
-                    <select
-                      required
-                      value={nodeModal.gradeId}
-                      onChange={(e) => setNodeModal({ ...nodeModal, gradeId: e.target.value, subjectId: '' })}
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-2 outline-none focus:border-[#0B7A75]"
-                    >
-                      <option value="">Select Grade</option>
-                      {grades.map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.name} ({g.code})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Subject *</label>
-                    <select
-                      required
-                      value={nodeModal.subjectId}
-                      onChange={(e) => setNodeModal({ ...nodeModal, subjectId: e.target.value })}
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-2 outline-none focus:border-[#0B7A75]"
-                    >
-                      <option value="">Select Subject</option>
-                      {subjects
-                        .filter((s) => !nodeModal.gradeId || s.gradeIds.includes(nodeModal.gradeId))
-                        .map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name} ({s.code})
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <label className="mb-1 block font-semibold text-slate-700">Title *</label>
-                <input
-                  required
-                  value={nodeModal.title}
-                  onChange={(e) => setNodeModal({ ...nodeModal, title: e.target.value })}
-                  placeholder={`Enter ${nodeModal.kind} title`}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-[#0B7A75]"
-                />
+      {nodeModal &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+            <form onSubmit={handleSaveNode} className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+                <h3 className="text-sm font-bold text-slate-900 capitalize">
+                  {nodeModal.mode === 'create' ? 'Add' : 'Edit'} {nodeModal.kind}
+                </h3>
+                <button type="button" onClick={() => setNodeModal(null)} className="rounded p-1 text-slate-400 hover:bg-slate-100">
+                  <X className="h-4 w-4" />
+                </button>
               </div>
+              <div className="space-y-3 p-5 text-xs">
+                {nodeModal.kind === 'chapter' && nodeModal.mode === 'create' && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">Course / Grade *</label>
+                      <SelectDropdown
+                        size="sm"
+                        value={nodeModal.gradeId}
+                        placeholder="Select Grade"
+                        options={grades.map((g) => ({ value: g.id, label: `${g.name} (${g.code})` }))}
+                        onChange={(v) => setNodeModal({ ...nodeModal, gradeId: v, subjectId: '' })}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">Subject *</label>
+                      <SelectDropdown
+                        size="sm"
+                        searchable
+                        value={nodeModal.subjectId}
+                        placeholder="Select Subject"
+                        options={subjects
+                          .filter((s) => !nodeModal.gradeId || s.gradeIds.includes(nodeModal.gradeId))
+                          .map((s) => ({ value: s.id, label: `${s.name} (${s.code})` }))}
+                        onChange={(v) => setNodeModal({ ...nodeModal, subjectId: v })}
+                      />
+                    </div>
+                  </div>
+                )}
 
-              <div className="grid grid-cols-3 gap-3">
-                <div className="col-span-2">
-                  <label className="mb-1 block font-semibold text-slate-700">Description</label>
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Title *</label>
                   <input
+                    required
+                    value={nodeModal.title}
+                    onChange={(e) => setNodeModal({ ...nodeModal, title: e.target.value })}
+                    placeholder={`Enter ${nodeModal.kind} title`}
+                    className="h-9 w-full rounded-lg border border-slate-200 px-3 outline-none focus:border-[#0B7A75]"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Description</label>
+                  <textarea
+                    rows={2}
                     value={nodeModal.description}
                     onChange={(e) => setNodeModal({ ...nodeModal, description: e.target.value })}
                     placeholder="Optional short summary"
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-[#0B7A75]"
                   />
                 </div>
+              </div>
+              <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
+                <button type="button" onClick={() => setNodeModal(null)} className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingNode}
+                  className="rounded-lg bg-[#0B7A75] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096460] disabled:opacity-60"
+                >
+                  {savingNode ? 'Saving…' : 'Save'}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body,
+        )}
+
+      {/* Add/Edit Learning Outcome Modal */}
+      {loModal &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+            <form onSubmit={handleSaveLo} className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+                <h3 className="text-sm font-bold text-slate-900">
+                  {loModal.mode === 'create' ? 'Add Learning Outcome' : 'Edit Learning Outcome'}
+                </h3>
+                <button type="button" onClick={() => setLoModal(null)} className="rounded p-1 text-slate-400 hover:bg-slate-100">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="space-y-3 p-5 text-xs">
+                {loModal.mode === 'create' && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">Course / Grade *</label>
+                      <SelectDropdown
+                        size="sm"
+                        value={loModal.gradeId}
+                        placeholder="Select Grade"
+                        options={grades.map((g) => ({ value: g.id, label: `${g.name} (${g.code})` }))}
+                        onChange={(v) => setLoModal({ ...loModal, gradeId: v, subjectId: '', chapterId: '', topicId: '', subtopicId: '' })}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">Subject *</label>
+                      <SelectDropdown
+                        size="sm"
+                        searchable
+                        value={loModal.subjectId}
+                        placeholder="Select Subject"
+                        options={subjects
+                          .filter((s) => !loModal.gradeId || s.gradeIds.includes(loModal.gradeId))
+                          .map((s) => ({ value: s.id, label: `${s.name} (${s.code})` }))}
+                        onChange={(v) => setLoModal({ ...loModal, subjectId: v, chapterId: '', topicId: '', subtopicId: '' })}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Chapter</label>
+                    <SelectDropdown
+                      size="sm"
+                      value={loModal.chapterId}
+                      placeholder="Select Chapter"
+                      options={loModalChapters.map((c) => ({ value: c.id, label: c.title }))}
+                      onChange={(v) => setLoModal({ ...loModal, chapterId: v, topicId: '', subtopicId: '' })}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Topic</label>
+                    <SelectDropdown
+                      size="sm"
+                      disabled={!loModal.chapterId}
+                      value={loModal.topicId}
+                      placeholder="Select Topic"
+                      options={loModalTopics.map((t) => ({ value: t.id, label: t.title }))}
+                      onChange={(v) => setLoModal({ ...loModal, topicId: v, subtopicId: '' })}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Subtopic</label>
+                    <SelectDropdown
+                      size="sm"
+                      disabled={!loModal.topicId}
+                      value={loModal.subtopicId}
+                      placeholder="Select Subtopic"
+                      options={loModalSubtopics.map((s) => ({ value: s.id, label: s.title }))}
+                      onChange={(v) => setLoModal({ ...loModal, subtopicId: v })}
+                    />
+                  </div>
+                </div>
+
                 <div>
-                  <label className="mb-1 block font-semibold text-slate-700">Order</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={nodeModal.displayOrder}
-                    onChange={(e) => setNodeModal({ ...nodeModal, displayOrder: Number(e.target.value) || 1 })}
+                  <label className="mb-1 block font-semibold text-slate-700">Bloom Taxonomy Level</label>
+                  <SelectDropdown
+                    size="sm"
+                    value={loModal.bloomLevel}
+                    placeholder="Select Level"
+                    options={BLOOM_LEVELS.map((b) => ({ value: b, label: b }))}
+                    onChange={(v) => setLoModal({ ...loModal, bloomLevel: v })}
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Learning Outcome Description *</label>
+                  <textarea
+                    required
+                    rows={3}
+                    value={loModal.description}
+                    onChange={(e) => setLoModal({ ...loModal, description: e.target.value })}
+                    placeholder="Describe what the learner will be able to demonstrate…"
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-[#0B7A75]"
                   />
                 </div>
               </div>
-            </div>
-            <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
-              <button type="button" onClick={() => setNodeModal(null)} className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600">
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={savingNode}
-                className="rounded-lg bg-[#0B7A75] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096460] disabled:opacity-60"
-              >
-                {savingNode ? 'Saving…' : 'Save'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Add/Edit Learning Outcome Modal */}
-      {loModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs">
-          <form onSubmit={handleSaveLo} className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-              <h3 className="text-sm font-bold text-slate-900">
-                {loModal.mode === 'create' ? 'Add Learning Outcome' : 'Edit Learning Outcome'}
-              </h3>
-              <button type="button" onClick={() => setLoModal(null)} className="rounded p-1 text-slate-400 hover:bg-slate-100">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="space-y-3 p-5 text-xs">
-              {loModal.mode === 'create' && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Course / Grade *</label>
-                    <select
-                      required
-                      value={loModal.gradeId}
-                      onChange={(e) => setLoModal({ ...loModal, gradeId: e.target.value, subjectId: '', chapterId: '', topicId: '', subtopicId: '' })}
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-2 outline-none focus:border-[#0B7A75]"
-                    >
-                      <option value="">Select Grade</option>
-                      {grades.map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.name} ({g.code})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Subject *</label>
-                    <select
-                      required
-                      value={loModal.subjectId}
-                      onChange={(e) => setLoModal({ ...loModal, subjectId: e.target.value, chapterId: '', topicId: '', subtopicId: '' })}
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-2 outline-none focus:border-[#0B7A75]"
-                    >
-                      <option value="">Select Subject</option>
-                      {subjects
-                        .filter((s) => !loModal.gradeId || s.gradeIds.includes(loModal.gradeId))
-                        .map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name} ({s.code})
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-3 gap-2.5">
-                <div>
-                  <label className="mb-1 block font-semibold text-slate-700">Chapter</label>
-                  <select
-                    value={loModal.chapterId}
-                    onChange={(e) => setLoModal({ ...loModal, chapterId: e.target.value, topicId: '', subtopicId: '' })}
-                    className="w-full rounded-lg border border-slate-200 px-2 py-2 outline-none focus:border-[#0B7A75]"
-                  >
-                    <option value="">All / Optional</option>
-                    {loModalChapters.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-slate-700">Topic</label>
-                  <select
-                    value={loModal.topicId}
-                    disabled={!loModal.chapterId}
-                    onChange={(e) => setLoModal({ ...loModal, topicId: e.target.value, subtopicId: '' })}
-                    className="w-full rounded-lg border border-slate-200 px-2 py-2 outline-none focus:border-[#0B7A75] disabled:bg-slate-50"
-                  >
-                    <option value="">Optional</option>
-                    {loModalTopics.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-slate-700">Subtopic</label>
-                  <select
-                    value={loModal.subtopicId}
-                    disabled={!loModal.topicId}
-                    onChange={(e) => setLoModal({ ...loModal, subtopicId: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 px-2 py-2 outline-none focus:border-[#0B7A75] disabled:bg-slate-50"
-                  >
-                    <option value="">Optional</option>
-                    {loModalSubtopics.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block font-semibold text-slate-700">Bloom Taxonomy Level</label>
-                <select
-                  value={loModal.bloomLevel}
-                  onChange={(e) => setLoModal({ ...loModal, bloomLevel: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-[#0B7A75]"
+              <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
+                <button type="button" onClick={() => setLoModal(null)} className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingLo}
+                  className="rounded-lg bg-[#0B7A75] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096460] disabled:opacity-60"
                 >
-                  {BLOOM_LEVELS.map((b) => (
-                    <option key={b} value={b}>
-                      {b}
-                    </option>
-                  ))}
-                </select>
+                  {savingLo ? 'Saving…' : 'Save Learning Outcome'}
+                </button>
               </div>
-
-              <div>
-                <label className="mb-1 block font-semibold text-slate-700">Learning Outcome Description *</label>
-                <textarea
-                  required
-                  rows={3}
-                  value={loModal.description}
-                  onChange={(e) => setLoModal({ ...loModal, description: e.target.value })}
-                  placeholder="Describe what the learner will be able to demonstrate…"
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-[#0B7A75]"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
-              <button type="button" onClick={() => setLoModal(null)} className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600">
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={savingLo}
-                className="rounded-lg bg-[#0B7A75] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096460] disabled:opacity-60"
-              >
-                {savingLo ? 'Saving…' : 'Save Learning Outcome'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+            </form>
+          </div>,
+          document.body,
+        )}
 
       <ModuleLogDrawer open={logsOpen} onClose={() => setLogsOpen(false)} />
     </div>
