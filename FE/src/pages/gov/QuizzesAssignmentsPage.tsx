@@ -1,0 +1,959 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
+import {
+  CheckCircle2,
+  ClipboardCheck,
+  FileText,
+  History,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { usePermissionCheck } from '../../components/auth/PermissionGate'
+import { ModuleLogDrawer } from '../../components/overlays/ModuleLogDrawer'
+import { EmptyState } from '../../components/ui/EmptyState'
+import { Pagination } from '../../components/ui/Pagination'
+import { SelectDropdown } from '../../components/ui/SelectDropdown'
+import {
+  createManageAssignmentApi,
+  createManageQuizApi,
+  deleteManageAssignmentApi,
+  deleteManageQuizApi,
+  evaluateSubmissionApi,
+  fetchAssignmentSubmissionsApi,
+  fetchManageAssignmentsApi,
+  fetchManageQuizzesApi,
+} from '../../services/studentClient'
+import {
+  fetchSyllabusMeta,
+  fetchSyllabusTree,
+  type SyllabusChapterItem,
+  type SyllabusMetaGrade,
+  type SyllabusMetaSubject,
+} from '../../services/syllabusClient'
+import { useAppStore } from '../../store/useAppStore'
+
+interface QuestionDraft {
+  prompt: string
+  options: [string, string, string, string]
+  correctIndex: number
+  marks: number
+  explanation: string
+}
+
+export function QuizzesAssignmentsPage() {
+  const notify = useAppStore((s) => s.notify)
+  const { hasPermission } = usePermissionCheck()
+  const canCreate = hasPermission('enrolment:create')
+  const canEdit = hasPermission('enrolment:edit')
+  const canDelete = hasPermission('enrolment:delete')
+
+  const [tab, setTab] = useState<'quizzes' | 'assignments'>('quizzes')
+  const [grades, setGrades] = useState<SyllabusMetaGrade[]>([])
+  const [subjects, setSubjects] = useState<SyllabusMetaSubject[]>([])
+  const [chapters, setChapters] = useState<SyllabusChapterItem[]>([])
+
+  // Filters & sorting
+  const [q, setQ] = useState('')
+  const [gradeFilter, setGradeFilter] = useState('')
+  const [subjectFilter, setSubjectFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [sortBy, setSortBy] = useState<'title' | 'dueDate' | 'createdAt'>('createdAt')
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
+
+  const [quizzes, setQuizzes] = useState<any[]>([])
+  const [quizzesTotal, setQuizzesTotal] = useState(0)
+  const [assignments, setAssignments] = useState<any[]>([])
+  const [assignmentsTotal, setAssignmentsTotal] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [logsOpen, setLogsOpen] = useState(false)
+
+  // Create Quiz Modal
+  const [quizModalOpen, setQuizModalOpen] = useState(false)
+  const [qzTitle, setQzTitle] = useState('')
+  const [qzDesc, setQzDesc] = useState('')
+  const [qzGradeId, setQzGradeId] = useState('')
+  const [qzSubjectId, setQzSubjectId] = useState('')
+  const [qzChapterId, setQzChapterId] = useState('')
+  const [qzDuration, setQzDuration] = useState(15)
+  const [qzPassing, setQzPassing] = useState(50)
+  const [qzDueDate, setQzDueDate] = useState('')
+  const [qzQuestions, setQzQuestions] = useState<QuestionDraft[]>([
+    { prompt: '', options: ['', '', '', ''], correctIndex: 0, marks: 1, explanation: '' },
+  ])
+  const [savingQuiz, setSavingQuiz] = useState(false)
+
+  // Create Assignment Modal
+  const [hwModalOpen, setHwModalOpen] = useState(false)
+  const [hwTitle, setHwTitle] = useState('')
+  const [hwInstructions, setHwInstructions] = useState('')
+  const [hwGradeId, setHwGradeId] = useState('')
+  const [hwSubjectId, setHwSubjectId] = useState('')
+  const [hwChapterId, setHwChapterId] = useState('')
+  const [hwMaxMarks, setHwMaxMarks] = useState(10)
+  const [hwDueDate, setHwDueDate] = useState('')
+  const [savingHw, setSavingHw] = useState(false)
+
+  // Evaluate Submissions Modal
+  const [evalTarget, setEvalTarget] = useState<any | null>(null)
+  const [submissions, setSubmissions] = useState<any[]>([])
+  const [evalMarks, setEvalMarks] = useState<Record<string, number>>({})
+  const [evalFeedback, setEvalFeedback] = useState<Record<string, string>>({})
+  const [evaluatingId, setEvaluatingId] = useState<string | null>(null)
+
+  const loadMeta = useCallback(async () => {
+    try {
+      const [meta, tree] = await Promise.all([fetchSyllabusMeta(), fetchSyllabusTree()])
+      setGrades(meta.grades)
+      setSubjects(meta.subjects)
+      setChapters(tree.items)
+    } catch {
+      // ignore meta load errors
+    }
+  }, [])
+
+  const loadData = useCallback(async () => {
+    setLoading(true)
+    try {
+      const [qzRes, hwRes] = await Promise.all([
+        fetchManageQuizzesApi({
+          q: q.trim() || undefined,
+          gradeId: gradeFilter || undefined,
+          subjectId: subjectFilter || undefined,
+          status: statusFilter || undefined,
+          page: tab === 'quizzes' ? page : 1,
+          pageSize,
+        }),
+        fetchManageAssignmentsApi({
+          q: q.trim() || undefined,
+          gradeId: gradeFilter || undefined,
+          subjectId: subjectFilter || undefined,
+          status: statusFilter || undefined,
+          page: tab === 'assignments' ? page : 1,
+          pageSize,
+        }),
+      ])
+      setQuizzes(qzRes.items)
+      setQuizzesTotal(qzRes.total)
+      setAssignments(hwRes.items)
+      setAssignmentsTotal(hwRes.total)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to load Quizzes & Assignments')
+    } finally {
+      setLoading(false)
+    }
+  }, [q, gradeFilter, subjectFilter, statusFilter, tab, page, pageSize, notify])
+
+  useEffect(() => {
+    void loadMeta()
+  }, [loadMeta])
+
+  useEffect(() => {
+    void loadData()
+  }, [loadData])
+
+  const filteredSubjects = useMemo(
+    () => (gradeFilter ? subjects.filter((s) => s.gradeIds.includes(gradeFilter)) : subjects),
+    [subjects, gradeFilter],
+  )
+
+  const rawList = tab === 'quizzes' ? quizzes : assignments
+  const sortedList = useMemo(() => {
+    return [...rawList].sort((a, b) => {
+      let cmp = 0
+      if (sortBy === 'title') cmp = String(a.title).localeCompare(String(b.title))
+      else if (sortBy === 'dueDate') {
+        const da = a.dueDate ? new Date(a.dueDate).getTime() : 0
+        const db = b.dueDate ? new Date(b.dueDate).getTime() : 0
+        cmp = da - db
+      } else {
+        cmp = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+      }
+      return sortDir === 'asc' ? cmp : -cmp
+    })
+  }, [rawList, sortBy, sortDir])
+
+  const handleSort = (col: 'title' | 'dueDate' | 'createdAt') => {
+    if (sortBy === col) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
+    else {
+      setSortBy(col)
+      setSortDir('asc')
+    }
+  }
+
+  const openCreateQuiz = () => {
+    const gId = gradeFilter || grades[1]?.id || grades[0]?.id || ''
+    const sId = subjectFilter || subjects.find((s) => s.gradeIds.includes(gId))?.id || ''
+    setQzTitle('')
+    setQzDesc('')
+    setQzGradeId(gId)
+    setQzSubjectId(sId)
+    setQzChapterId('')
+    setQzDuration(15)
+    setQzPassing(50)
+    setQzDueDate('')
+    setQzQuestions([{ prompt: '', options: ['', '', '', ''], correctIndex: 0, marks: 1, explanation: '' }])
+    setQuizModalOpen(true)
+  }
+
+  const openCreateHw = () => {
+    const gId = gradeFilter || grades[1]?.id || grades[0]?.id || ''
+    const sId = subjectFilter || subjects.find((s) => s.gradeIds.includes(gId))?.id || ''
+    setHwTitle('')
+    setHwInstructions('')
+    setHwGradeId(gId)
+    setHwSubjectId(sId)
+    setHwChapterId('')
+    setHwMaxMarks(10)
+    setHwDueDate('')
+    setHwModalOpen(true)
+  }
+
+  const handleSaveQuiz = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!qzTitle.trim() || !qzGradeId || !qzSubjectId) {
+      notify('Title, Grade, and Subject are required.')
+      return
+    }
+    const validQuestions = qzQuestions.map((item) => ({
+      prompt: item.prompt.trim(),
+      options: item.options.map((o) => o.trim()).filter(Boolean),
+      correctIndex: item.correctIndex,
+      marks: item.marks,
+      explanation: item.explanation.trim() || undefined,
+    }))
+    if (validQuestions.some((item) => item.prompt.length < 3 || item.options.length < 2)) {
+      notify('Each question needs a prompt and at least 2 options.')
+      return
+    }
+    setSavingQuiz(true)
+    try {
+      await createManageQuizApi({
+        title: qzTitle.trim(),
+        description: qzDesc.trim() || undefined,
+        gradeId: qzGradeId,
+        subjectId: qzSubjectId,
+        chapterId: qzChapterId || null,
+        durationMins: qzDuration,
+        passingPercent: qzPassing,
+        dueDate: qzDueDate || null,
+        status: 'PUBLISHED',
+        questions: validQuestions,
+      })
+      notify('Quiz published successfully')
+      setQuizModalOpen(false)
+      await loadData()
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to create quiz')
+    } finally {
+      setSavingQuiz(false)
+    }
+  }
+
+  const handleSaveHw = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!hwTitle.trim() || !hwGradeId || !hwSubjectId) {
+      notify('Title, Grade, and Subject are required.')
+      return
+    }
+    setSavingHw(true)
+    try {
+      await createManageAssignmentApi({
+        title: hwTitle.trim(),
+        instructions: hwInstructions.trim() || undefined,
+        gradeId: hwGradeId,
+        subjectId: hwSubjectId,
+        chapterId: hwChapterId || null,
+        maxMarks: hwMaxMarks,
+        dueDate: hwDueDate || null,
+        status: 'PUBLISHED',
+      })
+      notify('Assignment published successfully')
+      setHwModalOpen(false)
+      await loadData()
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to create assignment')
+    } finally {
+      setSavingHw(false)
+    }
+  }
+
+  const openSubmissionsModal = async (hw: any) => {
+    setEvalTarget(hw)
+    try {
+      const res = await fetchAssignmentSubmissionsApi(hw.id)
+      setSubmissions(res.items)
+      const marksMap: Record<string, number> = {}
+      const fbMap: Record<string, string> = {}
+      for (const s of res.items) {
+        marksMap[s.id] = s.marksAwarded ?? hw.maxMarks
+        fbMap[s.id] = s.feedback ?? ''
+      }
+      setEvalMarks(marksMap)
+      setEvalFeedback(fbMap)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to load submissions')
+    }
+  }
+
+  const totalCount = tab === 'quizzes' ? quizzesTotal : assignmentsTotal
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        {/* Top Tabs & Primary Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 px-4 py-3">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setTab('quizzes')
+                setPage(1)
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                tab === 'quizzes' ? 'bg-[#0B7A75] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <ClipboardCheck className="h-3.5 w-3.5" />
+              Quizzes ({quizzesTotal})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTab('assignments')
+                setPage(1)
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                tab === 'assignments' ? 'bg-[#0B7A75] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <FileText className="h-3.5 w-3.5" />
+              Assignments ({assignmentsTotal})
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setLogsOpen(true)}
+              title="Activity Logs"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            >
+              <History className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadData()}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> Refresh
+            </button>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={tab === 'quizzes' ? openCreateQuiz : openCreateHw}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B7A75] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#096460]"
+              >
+                <Plus className="h-3.5 w-3.5" /> {tab === 'quizzes' ? 'Create Quiz' : 'Create Assignment'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Filter Bar */}
+        <div className="grid grid-cols-1 gap-2.5 border-b border-slate-100 bg-slate-50/50 px-4 py-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="relative lg:col-span-2">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              value={q}
+              onChange={(e) => {
+                setQ(e.target.value)
+                setPage(1)
+              }}
+              placeholder="Search title or code…"
+              className="h-9 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-8 text-xs outline-none focus:border-[#0B7A75]"
+            />
+          </div>
+          <SelectDropdown
+            size="sm"
+            value={gradeFilter}
+            placeholder="All Grades"
+            options={[{ value: '', label: 'All Grades' }, ...grades.map((g) => ({ value: g.id, label: g.name }))]}
+            onChange={(v) => {
+              setGradeFilter(v)
+              setSubjectFilter('')
+              setPage(1)
+            }}
+          />
+          <SelectDropdown
+            size="sm"
+            searchable
+            value={subjectFilter}
+            placeholder="All Subjects"
+            options={[
+              { value: '', label: 'All Subjects' },
+              ...filteredSubjects.map((s) => ({ value: s.id, label: `${s.name} (${s.code})` })),
+            ]}
+            onChange={(v) => {
+              setSubjectFilter(v)
+              setPage(1)
+            }}
+          />
+          <SelectDropdown
+            size="sm"
+            value={statusFilter}
+            placeholder="All Statuses"
+            options={[
+              { value: '', label: 'All Statuses' },
+              { value: 'PUBLISHED', label: 'Published' },
+              { value: 'DRAFT', label: 'Draft' },
+              { value: 'ARCHIVED', label: 'Archived' },
+            ]}
+            onChange={(v) => {
+              setStatusFilter(v)
+              setPage(1)
+            }}
+          />
+        </div>
+
+        {/* Listing Table */}
+        <div className="p-4">
+          {loading ? (
+            <div className="py-12 text-center text-xs text-slate-500">Loading {tab}…</div>
+          ) : sortedList.length === 0 ? (
+            <EmptyState
+              title={`No ${tab === 'quizzes' ? 'Quizzes' : 'Assignments'} Found`}
+              description={
+                canCreate
+                  ? `Click + Create ${tab === 'quizzes' ? 'Quiz' : 'Assignment'} above to publish one for students.`
+                  : 'No items match the selected filters.'
+              }
+            />
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+                      <th className="px-3 py-2.5">Code</th>
+                      <th className="px-3 py-2.5">
+                        <button type="button" onClick={() => handleSort('title')} className="hover:text-slate-900">
+                          Title {sortBy === 'title' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                        </button>
+                      </th>
+                      <th className="px-3 py-2.5">Grade &amp; Subject</th>
+                      <th className="px-3 py-2.5">{tab === 'quizzes' ? 'Questions / Time' : 'Max Marks'}</th>
+                      <th className="px-3 py-2.5">
+                        <button type="button" onClick={() => handleSort('dueDate')} className="hover:text-slate-900">
+                          Due Date {sortBy === 'dueDate' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                        </button>
+                      </th>
+                      <th className="px-3 py-2.5">{tab === 'quizzes' ? 'Attempts' : 'Submissions'}</th>
+                      <th className="px-3 py-2.5">Status</th>
+                      <th className="px-3 py-2.5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {sortedList.map((item) => (
+                      <tr key={item.id} className="hover:bg-slate-50/70">
+                        <td className="whitespace-nowrap px-3 py-2.5">
+                          <span className="rounded bg-[#eef8f6] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0B7A75]">
+                            {item.code}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="font-semibold text-slate-900">{item.title}</div>
+                          {item.chapter?.title && <div className="text-[11px] text-slate-500">{item.chapter.title}</div>}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="font-semibold text-slate-800">{item.grade?.name}</div>
+                          <div className="text-[11px] text-slate-500">{item.subject?.name}</div>
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-700">
+                          {tab === 'quizzes'
+                            ? `${item.questions?.length ?? 0} Qs · ${item.durationMins} min`
+                            : `${item.maxMarks} Marks`}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-slate-600">
+                          {item.dueDate ? new Date(item.dueDate).toLocaleDateString() : 'No deadline'}
+                        </td>
+                        <td className="px-3 py-2.5 font-semibold text-slate-700">
+                          {tab === 'quizzes' ? item._count?.attempts ?? 0 : item._count?.submissions ?? 0}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                            {item.status}
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            {tab === 'assignments' && (
+                              <button
+                                type="button"
+                                onClick={() => void openSubmissionsModal(item)}
+                                className="rounded-lg border border-[#b9ddd6] bg-[#eef8f6] px-2.5 py-1 text-[11px] font-semibold text-[#0B7A75] hover:bg-[#dff2ee]"
+                              >
+                                Submissions
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (tab === 'quizzes') await deleteManageQuizApi(item.id)
+                                  else await deleteManageAssignmentApi(item.id)
+                                  notify(`${tab === 'quizzes' ? 'Quiz' : 'Assignment'} deleted`)
+                                  await loadData()
+                                }}
+                                className="rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="mt-4 border-t border-slate-100 pt-3">
+                <Pagination
+                  page={page}
+                  pageSize={pageSize}
+                  total={totalCount}
+                  onPageChange={setPage}
+                  onPageSizeChange={(n) => {
+                    setPageSize(n)
+                    setPage(1)
+                  }}
+                />
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Create Quiz Modal */}
+      {quizModalOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
+            <form
+              onSubmit={handleSaveQuiz}
+              className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+                <h3 className="text-sm font-bold text-slate-900">Create New Quiz</h3>
+                <button type="button" onClick={() => setQuizModalOpen(false)} className="rounded p-1 text-slate-400 hover:bg-slate-100">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="space-y-4 overflow-y-auto p-5 text-xs">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Course / Grade *</label>
+                    <SelectDropdown
+                      size="sm"
+                      value={qzGradeId}
+                      options={grades.map((g) => ({ value: g.id, label: g.name }))}
+                      onChange={(v) => {
+                        setQzGradeId(v)
+                        setQzSubjectId('')
+                        setQzChapterId('')
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Subject *</label>
+                    <SelectDropdown
+                      size="sm"
+                      searchable
+                      value={qzSubjectId}
+                      options={subjects
+                        .filter((s) => !qzGradeId || s.gradeIds.includes(qzGradeId))
+                        .map((s) => ({ value: s.id, label: `${s.name} (${s.code})` }))}
+                      onChange={(v) => {
+                        setQzSubjectId(v)
+                        setQzChapterId('')
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Chapter (Optional)</label>
+                    <SelectDropdown
+                      size="sm"
+                      value={qzChapterId}
+                      placeholder="Whole Subject"
+                      options={[
+                        { value: '', label: 'Whole Subject' },
+                        ...chapters
+                          .filter((c) => (!qzGradeId || c.gradeId === qzGradeId) && (!qzSubjectId || c.subjectId === qzSubjectId))
+                          .map((c) => ({ value: c.id, label: c.title })),
+                      ]}
+                      onChange={setQzChapterId}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block font-semibold text-slate-700">Quiz Title *</label>
+                    <input
+                      required
+                      value={qzTitle}
+                      onChange={(e) => setQzTitle(e.target.value)}
+                      placeholder="e.g., Chapter 1 Quick Check"
+                      className="h-9 w-full rounded-lg border border-slate-200 px-3 outline-none focus:border-[#0B7A75]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Duration (mins)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={180}
+                      value={qzDuration}
+                      onChange={(e) => setQzDuration(Number(e.target.value) || 15)}
+                      className="h-9 w-full rounded-lg border border-slate-200 px-3"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Pass %</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={qzPassing}
+                      onChange={(e) => setQzPassing(Number(e.target.value) || 50)}
+                      className="h-9 w-full rounded-lg border border-slate-200 px-3"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block font-semibold text-slate-700">Description</label>
+                    <input
+                      value={qzDesc}
+                      onChange={(e) => setQzDesc(e.target.value)}
+                      placeholder="Short instructions for students"
+                      className="h-9 w-full rounded-lg border border-slate-200 px-3"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Due Date</label>
+                    <input
+                      type="date"
+                      value={qzDueDate}
+                      onChange={(e) => setQzDueDate(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-slate-200 px-3"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-800">MCQ Questions ({qzQuestions.length})</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setQzQuestions((prev) => [
+                          ...prev,
+                          { prompt: '', options: ['', '', '', ''], correctIndex: 0, marks: 1, explanation: '' },
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#b9ddd6] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0B7A75]"
+                    >
+                      <Plus className="h-3 w-3" /> Add Question
+                    </button>
+                  </div>
+
+                  {qzQuestions.map((qItem, idx) => (
+                    <div key={idx} className="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-[#0B7A75]">Question {idx + 1}</span>
+                        {qzQuestions.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setQzQuestions((prev) => prev.filter((_, i) => i !== idx))}
+                            className="text-rose-500 hover:underline"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        required
+                        value={qItem.prompt}
+                        onChange={(e) =>
+                          setQzQuestions((prev) => prev.map((it, i) => (i === idx ? { ...it, prompt: e.target.value } : it)))
+                        }
+                        placeholder="Enter question prompt…"
+                        className="h-9 w-full rounded-lg border border-slate-200 px-3"
+                      />
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {qItem.options.map((opt, optIdx) => (
+                          <div key={optIdx} className="flex items-center gap-2">
+                            <input
+                              type="radio"
+                              name={`correct-${idx}`}
+                              checked={qItem.correctIndex === optIdx}
+                              onChange={() =>
+                                setQzQuestions((prev) =>
+                                  prev.map((it, i) => (i === idx ? { ...it, correctIndex: optIdx } : it)),
+                                )
+                              }
+                              title="Mark as correct answer"
+                            />
+                            <input
+                              value={opt}
+                              onChange={(e) =>
+                                setQzQuestions((prev) =>
+                                  prev.map((it, i) => {
+                                    if (i !== idx) return it
+                                    const nextOpts = [...it.options] as [string, string, string, string]
+                                    nextOpts[optIdx] = e.target.value
+                                    return { ...it, options: nextOpts }
+                                  }),
+                                )
+                              }
+                              placeholder={`Option ${optIdx + 1}`}
+                              className="h-8 flex-1 rounded-lg border border-slate-200 px-2.5"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
+                <button type="button" onClick={() => setQuizModalOpen(false)} className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600">
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingQuiz}
+                  className="rounded-lg bg-[#0B7A75] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096460] disabled:opacity-60"
+                >
+                  {savingQuiz ? 'Publishing…' : 'Publish Quiz'}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body,
+        )}
+
+      {/* Create Assignment Modal */}
+      {hwModalOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
+            <form onSubmit={handleSaveHw} className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+                <h3 className="text-sm font-bold text-slate-900">Create New Homework Assignment</h3>
+                <button type="button" onClick={() => setHwModalOpen(false)} className="rounded p-1 text-slate-400 hover:bg-slate-100">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="space-y-3 p-5 text-xs">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Course / Grade *</label>
+                    <SelectDropdown
+                      size="sm"
+                      value={hwGradeId}
+                      options={grades.map((g) => ({ value: g.id, label: g.name }))}
+                      onChange={(v) => {
+                        setHwGradeId(v)
+                        setHwSubjectId('')
+                        setHwChapterId('')
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Subject *</label>
+                    <SelectDropdown
+                      size="sm"
+                      searchable
+                      value={hwSubjectId}
+                      options={subjects
+                        .filter((s) => !hwGradeId || s.gradeIds.includes(hwGradeId))
+                        .map((s) => ({ value: s.id, label: `${s.name} (${s.code})` }))}
+                      onChange={(v) => {
+                        setHwSubjectId(v)
+                        setHwChapterId('')
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Chapter (Optional)</label>
+                  <SelectDropdown
+                    size="sm"
+                    value={hwChapterId}
+                    placeholder="Whole Subject"
+                    options={[
+                      { value: '', label: 'Whole Subject' },
+                      ...chapters
+                        .filter((c) => (!hwGradeId || c.gradeId === hwGradeId) && (!hwSubjectId || c.subjectId === hwSubjectId))
+                        .map((c) => ({ value: c.id, label: c.title })),
+                    ]}
+                    onChange={setHwChapterId}
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Assignment Title *</label>
+                  <input
+                    required
+                    value={hwTitle}
+                    onChange={(e) => setHwTitle(e.target.value)}
+                    placeholder="e.g., Balance 10 Chemical Equations"
+                    className="h-9 w-full rounded-lg border border-slate-200 px-3"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Max Marks</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={hwMaxMarks}
+                      onChange={(e) => setHwMaxMarks(Number(e.target.value) || 10)}
+                      className="h-9 w-full rounded-lg border border-slate-200 px-3"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Due Date</label>
+                    <input
+                      type="date"
+                      value={hwDueDate}
+                      onChange={(e) => setHwDueDate(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-slate-200 px-3"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Instructions</label>
+                  <textarea
+                    rows={3}
+                    value={hwInstructions}
+                    onChange={(e) => setHwInstructions(e.target.value)}
+                    placeholder="Describe what students need to write or submit…"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
+                <button type="button" onClick={() => setHwModalOpen(false)} className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600">
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingHw}
+                  className="rounded-lg bg-[#0B7A75] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096460] disabled:opacity-60"
+                >
+                  {savingHw ? 'Publishing…' : 'Publish Assignment'}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body,
+        )}
+
+      {/* Evaluate Submissions Modal */}
+      {evalTarget &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
+            <div className="flex max-h-[82vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Submissions — {evalTarget.title}</h3>
+                  <p className="text-[11px] text-slate-500">Max Marks: {evalTarget.maxMarks}</p>
+                </div>
+                <button type="button" onClick={() => setEvalTarget(null)} className="rounded p-1 text-slate-400 hover:bg-slate-100">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="space-y-3 overflow-y-auto p-5 text-xs">
+                {submissions.length === 0 ? (
+                  <EmptyState title="No Submissions Yet" description="Student submissions will appear here." />
+                ) : (
+                  submissions.map((sub) => (
+                    <div key={sub.id} className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <span className="font-bold text-slate-900">{sub.studentName}</span>
+                          {sub.studentEmail && <span className="ml-2 text-slate-500">{sub.studentEmail}</span>}
+                        </div>
+                        <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#0B7A75] ring-1 ring-slate-200">
+                          {sub.status}
+                        </span>
+                      </div>
+                      <p className="rounded-lg border border-slate-200 bg-white p-2.5 text-slate-700">{sub.responseText}</p>
+                      {sub.attachmentName && (
+                        <div className="text-[11px] font-medium text-slate-600">Attachment: {sub.attachmentName}</div>
+                      )}
+                      {canEdit && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <input
+                            type="number"
+                            min={0}
+                            max={evalTarget.maxMarks}
+                            value={evalMarks[sub.id] ?? 0}
+                            onChange={(e) => setEvalMarks((p) => ({ ...p, [sub.id]: Number(e.target.value) || 0 }))}
+                            className="h-8 w-20 rounded-lg border border-slate-200 bg-white px-2"
+                          />
+                          <input
+                            value={evalFeedback[sub.id] ?? ''}
+                            onChange={(e) => setEvalFeedback((p) => ({ ...p, [sub.id]: e.target.value }))}
+                            placeholder="Teacher feedback…"
+                            className="h-8 flex-1 rounded-lg border border-slate-200 bg-white px-2.5"
+                          />
+                          <button
+                            type="button"
+                            disabled={evaluatingId === sub.id}
+                            onClick={async () => {
+                              setEvaluatingId(sub.id)
+                              try {
+                                await evaluateSubmissionApi(sub.id, {
+                                  marksAwarded: evalMarks[sub.id] ?? 0,
+                                  feedback: evalFeedback[sub.id] || undefined,
+                                  status: 'EVALUATED',
+                                })
+                                notify('Submission evaluated')
+                                await openSubmissionsModal(evalTarget)
+                              } catch (err) {
+                                notify(err instanceof Error ? err.message : 'Evaluation failed')
+                              } finally {
+                                setEvaluatingId(null)
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#0B7A75] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#096460]"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Grade
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      <ModuleLogDrawer open={logsOpen} onClose={() => setLogsOpen(false)} />
+    </div>
+  )
+}

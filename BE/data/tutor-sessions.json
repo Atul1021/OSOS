@@ -552,7 +552,7 @@
     "subject": "Science",
     "chapter": "Earth's movement",
     "currentTopic": "Earth's Axis and Rotation",
-    "progress": 35,
+    "progress": 39,
     "language": "EN",
     "messages": [
       {
@@ -584,76 +584,64 @@
         "role": "ai",
         "text": "Here is the interactive simulation of Earth's rotation on its axis. Notice how it spins on a tilted 23.5-degree angle, creating day and night as different parts face the Sun!",
         "createdAt": "2026-12-04T10:49:02.021Z"
+      },
+      {
+        "id": "msg-u-1798028693444",
+        "role": "student",
+        "text": "Explain simply",
+        "createdAt": "2026-12-23T12:24:53.444Z"
+      },
+      {
+        "id": "msg-a-1798028698501",
+        "role": "ai",
+        "text": "Let’s explore “Explain simply”. Follow the whiteboard step by step.",
+        "createdAt": "2026-12-23T12:24:58.500Z"
       }
     ],
     "whiteboard": {
-      "title": "Earth's Axis and Rotation Simulation",
+      "title": "Earth's Axis and Rotation",
       "currentConcept": "Earth's Axis and Rotation",
       "scenes": [
         {
-          "id": "scene-earth-rot-1",
-          "sceneTitle": "Earth's 23.5° Axial Tilt & Rotation",
-          "learningObjective": "Observe how Earth spins on its imaginary axis and how the 23.5-degree tilt affects sunlight distribution.",
-          "renderer": "illustrated-scene",
-          "narration": "Earth rotates on an imaginary line called its axis, which is tilted at an angle of 23.5 degrees. This full rotation takes 24 hours.",
-          "shortExplanation": "Earth spins from west to east on its tilted axis, completing one full turn every 24 hours.",
+          "id": "sc-1",
+          "sceneTitle": "Earth's Axis and Rotation",
+          "learningObjective": "Understand Earth's Axis and Rotation",
+          "renderer": "handwritten-board",
+          "narration": "Let’s look at the key ideas in Earth's Axis and Rotation.",
+          "shortExplanation": "Key concepts for Earth's Axis and Rotation in Science.",
           "highlightTarget": {
-            "id": "label-tilt",
-            "label": "23.5° Tilt",
-            "xPct": 50,
-            "yPct": 30
+            "id": "line-1",
+            "label": "Key concept",
+            "xPct": 45,
+            "yPct": 40
           },
           "visualData": {
-            "sceneKey": "earth-rotation",
-            "caption": "Earth spinning on its tilted axis relative to the Sun",
-            "labels": [
+            "heading": "Earth's Axis and Rotation",
+            "lines": [
               {
-                "id": "label-axis",
-                "text": "Axis of Rotation",
-                "xPct": 50,
-                "yPct": 15
+                "id": "line-1",
+                "text": "Topic: Earth's Axis and Rotation",
+                "highlight": true
               },
               {
-                "id": "label-tilt",
-                "text": "23.5° Tilt",
-                "xPct": 58,
-                "yPct": 35
-              },
-              {
-                "id": "label-equator",
-                "text": "Equator",
-                "xPct": 50,
-                "yPct": 55
+                "id": "line-2",
+                "text": "Ask a specific question to explore this topic."
               }
             ]
           }
         }
       ],
       "understandingCheck": {
-        "question": "What is the angle of Earth's axial tilt?",
+        "question": "Which subject are we studying right now?",
         "options": [
-          "0 degrees",
-          "23.5 degrees",
-          "90 degrees"
+          "Science",
+          "Art history",
+          "Music theory"
         ],
-        "correctIndex": 1,
-        "explanation": "Earth's axis is tilted at an angle of 23.5 degrees relative to its orbital plane."
+        "correctIndex": 0,
+        "explanation": "We are currently studying Earth's Axis and Rotation in Science."
       },
-      "miniGame": {
-        "type": "fill-gap",
-        "title": "Complete the Fact",
-        "prompt": "Fill in the missing word about Earth's movement.",
-        "data": {
-          "sentenceWithBlank": "Earth completes one full rotation on its axis every _____ hours.",
-          "answer": "24",
-          "choices": [
-            "12",
-            "24",
-            "365"
-          ]
-        }
-      },
-      "updatedAt": "2026-12-04T10:49:02.021Z"
+      "updatedAt": "2026-12-23T12:24:58.500Z"
     }
   },
   "earths-movement::Earth's Axis and Rotation::OR": {

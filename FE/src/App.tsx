@@ -28,6 +28,7 @@ import { MasterManagementPage } from './pages/gov/MasterManagementPage'
 import { OperationsPage } from './pages/gov/OperationsPage'
 import { OrgHierarchyPage } from './pages/gov/OrgHierarchyPage'
 import { ProgrammesPage } from './pages/gov/ProgrammesPage'
+import { QuizzesAssignmentsPage } from './pages/gov/QuizzesAssignmentsPage'
 import { ROUTE_PERMISSION_MAP, usePermissionCheck } from './components/auth/PermissionGate'
 import { ReportsPage } from './pages/gov/ReportsPage'
 import { RoleManagementPage } from './pages/gov/RoleManagementPage'
@@ -120,9 +121,22 @@ function WorkspaceRouter() {
   switch (pageSlug) {
     case 'ai-tutor':
     case 'learning-board':
-      return <LearningBoardPage />
+      return <LearningBoardPage initialTab="tutor" />
+    case 'playground':
+      return <LearningBoardPage initialTab="playground" />
+    case 'flashcards':
+      return <LearningBoardPage initialTab="flashcards" />
+    case 'mindmap':
+      return <LearningBoardPage initialTab="mindmap" />
+    case 'comic':
+      return <LearningBoardPage initialTab="comic" />
     case 'my-learning':
-      return <StudentMyLearningPage />
+      return <StudentMyLearningPage initialSection="all" />
+    case 'subjects-chapters':
+      return <StudentMyLearningPage initialSection="subjects" />
+    case 'study-materials':
+      return <StudentMyLearningPage initialSection="materials" />
+    case 'quizzes':
     case 'assessments':
       return roleBase === 'teacher' ? <TeacherAssessmentsView /> : <StudentAssessmentsPage />
     case 'homework':
@@ -206,6 +220,8 @@ function WorkspaceRouter() {
       return <CentreApprovalsPage />
     case 'programmes':
       return <ProgrammesPage />
+    case 'quizzes-assignments':
+      return <QuizzesAssignmentsPage />
     case 'school-readiness':
       return <OperationsPage initialSection="readiness" />
     case 'teacher-training':

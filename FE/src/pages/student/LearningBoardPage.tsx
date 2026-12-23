@@ -3,16 +3,9 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
-  BookOpen,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  CircleDot,
-  Compass,
-  FileQuestion,
   Flag,
-  Layers,
-  MessageSquare,
   Mic,
   PanelLeftClose,
   PanelLeftOpen,
@@ -21,12 +14,12 @@ import {
   RotateCw,
   Send,
   Sparkles,
-  Tv,
   Volume2,
 } from 'lucide-react'
 import { useAppStore } from '../../store/useAppStore'
 import { LANGUAGES, LANGUAGE_LABELS, languageCode, t } from '../../i18n/translations'
 import { tutorRequest } from '../../services/tutorClient'
+import { fetchStudentWorkspaceApi, type StudentWorkspaceSubject } from '../../services/studentClient'
 import { InteractiveWhiteboardStage, type WhiteboardData } from '../../components/student/InteractiveWhiteboardStage'
 
 type TabId = 'tutor' | 'playground' | 'videos' | 'flashcards' | 'mindmap' | 'comic' | 'quizzes' | 'chapters'
@@ -142,17 +135,6 @@ const CHAPTERS: Record<string, ChapterPack> = {
   },
 }
 
-const TABS: { id: TabId; label: string; icon: typeof MessageSquare }[] = [
-  { id: 'tutor', label: 'AI Tutor', icon: MessageSquare },
-  { id: 'playground', label: 'Playground', icon: Compass },
-  { id: 'videos', label: 'Videos', icon: Tv },
-  { id: 'flashcards', label: 'Flashcards', icon: Layers },
-  { id: 'mindmap', label: 'Mindmap', icon: CircleDot },
-  { id: 'comic', label: 'Comic', icon: BookOpen },
-  { id: 'quizzes', label: 'Quizzes', icon: FileQuestion },
-  { id: 'chapters', label: 'Chapters', icon: CheckCircle2 },
-]
-
 interface ApiMessage {
   id: string
   role: 'ai' | 'student'
@@ -168,21 +150,32 @@ interface ApiChapterCatalogItem {
   topics: { title: string; status: 'Done' | 'Learning' | 'Upcoming' }[]
 }
 
-export function LearningBoardPage() {
+export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId }) {
   const { ui, displayCopy } = useUiCopy()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const notify = useAppStore((s) => s.notify)
 
+  const [studentSubjects, setStudentSubjects] = useState<StudentWorkspaceSubject[]>([])
   const [catalog, setCatalog] = useState<ApiChapterCatalogItem[]>([])
   const chapterKey = params.get('chapter') || 'earths-movement'
   const pack = CHAPTERS[chapterKey] ?? CHAPTERS['earths-movement']
+  const liveChapterMatch = studentSubjects
+    .flatMap((s) => s.chapters.map((c) => ({ subjectName: s.name, chapter: c })))
+    .find((entry) => entry.chapter.id === chapterKey || entry.chapter.code === chapterKey)
   const activeCatalogItem = catalog.find((c) => c.id === chapterKey)
-  const activeSubject = activeCatalogItem?.subject ?? pack.subject
-  const activeChapterTitle = activeCatalogItem?.chapter ?? pack.chapter
-  const activeTopics = activeCatalogItem?.topics ?? pack.topics
+  const activeSubject = liveChapterMatch?.subjectName ?? activeCatalogItem?.subject ?? studentSubjects[0]?.name ?? pack.subject
+  const activeChapterTitle =
+    liveChapterMatch?.chapter.title ?? activeCatalogItem?.chapter ?? studentSubjects[0]?.chapters[0]?.title ?? pack.chapter
+  const activeTopics =
+    liveChapterMatch?.chapter.topics.map((t) => ({ title: t.title, status: 'Learning' as const })) ??
+    activeCatalogItem?.topics ??
+    pack.topics
 
-  const [tab, setTab] = useState<TabId>('tutor')
+  const [tab, setTab] = useState<TabId>(initialTab)
+  useEffect(() => {
+    setTab(initialTab)
+  }, [initialTab])
   const [accuracy, setAccuracy] = useState(pack.accuracy)
   const topicParam = params.get('topic') || undefined
   const [currentTopic, setCurrentTopic] = useState(topicParam ?? (pack.topics[1]?.title ?? pack.topics[0].title))
@@ -207,6 +200,9 @@ export function LearningBoardPage() {
   const [pinnedNote, setPinnedNote] = useState<ChapterPack['videos'][number] | null>(null)
 
   useEffect(() => {
+    fetchStudentWorkspaceApi()
+      .then((res) => setStudentSubjects(res.subjects))
+      .catch(() => {})
     tutorRequest('/api/ai/tutor/chapters')
       .then((r) => r.json())
       .then((d) => {
@@ -427,10 +423,7 @@ export function LearningBoardPage() {
           </select>
           <button
             type="button"
-            onClick={() => {
-              setTab('quizzes')
-              notify(ui('ui.opened-chapter-accuracy-check'))
-            }}
+            onClick={() => navigate('/app/student/quizzes')}
             className="rounded-md bg-[#087ea4] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#066b8c]"
           >
             {ui('ui.evaluate-learning')}
@@ -482,29 +475,7 @@ export function LearningBoardPage() {
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-12">
         {/* Left Panel: Side Rail + Active Learning Tool */}
         {!leftCollapsed && (
-        <div className={`${mobilePane === 'tutor' ? 'flex' : 'hidden lg:flex'} min-h-0 flex-col overflow-hidden border-b border-[#e5eeec] bg-white sm:flex-row lg:col-span-5 lg:border-r lg:border-b-0`}>
-          <div className="flex flex-row gap-1 overflow-x-auto border-b border-[#edf2ef] bg-[#f9fcfb] p-2 sm:w-28 sm:shrink-0 sm:flex-col sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-b-0">
-            {TABS.map((t) => {
-              const Icon = t.icon
-              const active = tab === t.id
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setTab(t.id)}
-                  className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-semibold transition ${
-                    active
-                      ? 'bg-[#087ea4] text-white'
-                      : 'text-[#5b7477] hover:bg-[#eaf7f2] hover:text-[#087ea4]'
-                  }`}
-                >
-                  <Icon size={13} className="shrink-0" />
-                  <span>{displayCopy(t.label)}</span>
-                </button>
-              )
-            })}
-          </div>
-
+        <div className={`${mobilePane === 'tutor' ? 'flex' : 'hidden lg:flex'} min-h-0 flex-col overflow-hidden border-b border-[#e5eeec] bg-white lg:col-span-5 lg:border-r lg:border-b-0`}>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto p-4">
             {tab === 'tutor' && (
               <div className="flex min-h-0 flex-1 flex-col">

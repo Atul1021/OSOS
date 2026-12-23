@@ -556,6 +556,8 @@ model School {
   devices               Device[]
   fieldVisits           FieldVisit[]
   grievances            Grievance[]
+  studentQuizzes        StudentQuiz[]
+  studentHomeworks      StudentHomework[]
   helpdeskTickets       HelpdeskTicket[]
   siosApplications      SiosApplication[]
   transfersFrom         SchoolTransfer[]             @relation("TransferFrom")
@@ -684,6 +686,8 @@ model Grade {
   syllabusChapters SyllabusChapter[]
   syllabusOutcomes SyllabusLearningOutcome[]
   contentItems     ContentItem[]
+  studentQuizzes   StudentQuiz[]
+  studentHomeworks StudentHomework[]
 }
 
 model Section {
@@ -744,6 +748,8 @@ model Subject {
   syllabusChapters   SyllabusChapter[]
   syllabusOutcomes   SyllabusLearningOutcome[]
   contentItems       ContentItem[]
+  studentQuizzes     StudentQuiz[]
+  studentHomeworks   StudentHomework[]
 }
 
 model AcademicCalendarEvent {
@@ -2178,6 +2184,8 @@ model SyllabusChapter {
   topics           SyllabusTopic[]
   learningOutcomes SyllabusLearningOutcome[]
   contentItems     ContentItem[]
+  studentQuizzes   StudentQuiz[]
+  studentHomeworks StudentHomework[]
 
   @@index([gradeId, subjectId, displayOrder])
 }
@@ -2318,4 +2326,118 @@ model ContentVersion {
   contentItem ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
 
   @@index([contentItemId, versionNumber])
+}
+
+// ============================================================================
+// QUIZZES & HOMEWORK ASSIGNMENTS (LIVE STUDENT & CENTRE PORTAL)
+// ============================================================================
+
+model StudentQuiz {
+  id             String           @id @default(cuid())
+  code           String           @unique
+  title          String
+  description    String?
+  gradeId        String
+  subjectId      String
+  chapterId      String?
+  schoolId       String?
+  durationMins   Int              @default(15)
+  passingPercent Int              @default(50)
+  status         String           @default("PUBLISHED") // DRAFT, PUBLISHED, ARCHIVED
+  dueDate        DateTime?
+  createdBy      String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  grade     Grade                 @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  subject   Subject               @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  chapter   SyllabusChapter?      @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  school    School?               @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  questions StudentQuizQuestion[]
+  attempts  StudentQuizAttempt[]
+
+  @@index([gradeId, subjectId, status])
+  @@index([schoolId])
+}
+
+model StudentQuizQuestion {
+  id           String   @id @default(cuid())
+  quizId       String
+  displayOrder Int      @default(1)
+  prompt       String
+  options      Json     // string[]
+  correctIndex Int      @default(0)
+  marks        Int      @default(1)
+  explanation  String?
+  createdAt    DateTime @default(now())
+
+  quiz StudentQuiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@index([quizId, displayOrder])
+}
+
+model StudentQuizAttempt {
+  id          String   @id @default(cuid())
+  quizId      String
+  userId      String
+  studentId   String?
+  answers     Json     // number[]
+  score       Int      @default(0)
+  totalMarks  Int      @default(0)
+  percentage  Int      @default(0)
+  passed      Boolean  @default(false)
+  submittedAt DateTime @default(now())
+
+  quiz StudentQuiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@index([quizId, userId])
+  @@index([userId, submittedAt])
+}
+
+model StudentHomework {
+  id           String   @id @default(cuid())
+  code         String   @unique
+  title        String
+  instructions String?
+  gradeId      String
+  subjectId    String
+  chapterId    String?
+  schoolId     String?
+  maxMarks     Int      @default(10)
+  dueDate      DateTime?
+  status       String   @default("PUBLISHED") // DRAFT, PUBLISHED, ARCHIVED
+  createdBy    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  grade       Grade                       @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  subject     Subject                     @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  chapter     SyllabusChapter?            @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  school      School?                     @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  submissions StudentHomeworkSubmission[]
+
+  @@index([gradeId, subjectId, status])
+  @@index([schoolId])
+}
+
+model StudentHomeworkSubmission {
+  id             String    @id @default(cuid())
+  homeworkId     String
+  userId         String
+  studentId      String?
+  responseText   String
+  attachmentUrl  String?
+  attachmentName String?
+  status         String    @default("SUBMITTED") // SUBMITTED, EVALUATED, REVISION_NEEDED
+  marksAwarded   Int?
+  feedback       String?
+  evaluatedBy    String?
+  evaluatedAt    DateTime?
+  submittedAt    DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  homework StudentHomework @relation(fields: [homeworkId], references: [id], onDelete: Cascade)
+
+  @@unique([homeworkId, userId])
+  @@index([userId, status])
 }

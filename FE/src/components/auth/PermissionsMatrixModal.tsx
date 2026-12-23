@@ -124,12 +124,18 @@ const PERMISSION_TREE: ModuleGroup[] = [
     rows: [
       {
         key: 'portal-learning',
-        label: 'Portal Learning & Classroom',
+        label: 'Student Menus & Submenus',
         codes: { view: 'learning:view', create: 'learning:create' },
         children: [
-          { key: 'ai-tutor', label: 'AI Tutor & Whiteboard', codes: { view: 'tutor:view', create: 'tutor:create' } },
-          { key: 'my-learning', label: 'My Learning / Courses', codes: { view: 'learning:view', create: 'learning:create' } },
-          { key: 'attendance', label: 'Attendance & Homework', codes: { view: 'attendance:view', create: 'attendance:create', edit: 'attendance:edit' } },
+          { key: 'student-subjects', label: 'My Learning · Subjects & Chapters', codes: { view: 'student:subjects' } },
+          { key: 'student-materials', label: 'My Learning · Study Materials', codes: { view: 'student:materials' } },
+          { key: 'ai-tutor', label: 'AI Study Studio · AI Tutor', codes: { view: 'tutor:view', create: 'tutor:create' } },
+          { key: 'student-playground', label: 'AI Study Studio · Playground', codes: { view: 'student:playground' } },
+          { key: 'student-flashcards', label: 'AI Study Studio · Flashcards', codes: { view: 'student:flashcards' } },
+          { key: 'student-mindmap', label: 'AI Study Studio · Mindmap', codes: { view: 'student:mindmap' } },
+          { key: 'student-comic', label: 'AI Study Studio · Comic', codes: { view: 'student:comic' } },
+          { key: 'student-quizzes', label: 'Quizzes & Homework · Quizzes', codes: { view: 'assessments:view' } },
+          { key: 'attendance', label: 'Quizzes & Homework · Homework', codes: { view: 'attendance:view', create: 'attendance:create', edit: 'attendance:edit' } },
         ],
       },
     ],

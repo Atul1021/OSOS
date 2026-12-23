@@ -4,7 +4,9 @@ import { PermissionGate } from '../../components/auth/PermissionGate'
 import { PermissionsMatrixModal } from '../../components/auth/PermissionsMatrixModal'
 import { UiCard } from '../../components/ui/primitives'
 import { DEMO_ROLES, DEMO_USERS } from '../../data/siosDemoFallback'
+import { fetchRegistrationConfig, type RegistrationFieldConfig } from '../../services/authClient'
 import { fetchRolesApi, type RbacRoleItem } from '../../services/roleClient'
+import { toFieldConfigMap, validateConfiguredSelect, validateConfiguredText } from '../../utils/formConfigRules'
 import {
   createUserApi,
   fetchUserOverridesApi,
@@ -47,6 +49,7 @@ export function UserManagementPage() {
   const [newPassword, setNewPassword] = useState('')
   const [newRoleCodes, setNewRoleCodes] = useState<string[]>(['SIOS_LEARNER'])
   const [creating, setCreating] = useState(false)
+  const [userFieldCfg, setUserFieldCfg] = useState<Record<string, RegistrationFieldConfig>>({})
 
   const loadData = useCallback(async () => {
     if (!authUser) {
@@ -86,6 +89,12 @@ export function UserManagementPage() {
   useEffect(() => {
     void loadData()
   }, [loadData])
+
+  useEffect(() => {
+    fetchRegistrationConfig('USER')
+      .then((res) => setUserFieldCfg(toFieldConfigMap(res.fields)))
+      .catch(() => {})
+  }, [])
 
   const totalPages = Math.max(1, Math.ceil(users.length / pageSize))
   const pagedUsers = useMemo(
@@ -181,6 +190,19 @@ export function UserManagementPage() {
 
   const handleCreateUser = async (e: FormEvent) => {
     e.preventDefault()
+    const checks = [
+      validateConfiguredText(newFirstName, userFieldCfg.firstName),
+      validateConfiguredText(newLastName, userFieldCfg.lastName),
+      validateConfiguredText(newEmail, userFieldCfg.email),
+      validateConfiguredText(newDesignation, userFieldCfg.designation),
+      validateConfiguredText(newPassword, userFieldCfg.password),
+      validateConfiguredSelect(newRoleCodes, userFieldCfg.roleCodes),
+    ]
+    const firstErr = checks.find(Boolean)
+    if (firstErr) {
+      notify(firstErr)
+      return
+    }
     setCreating(true)
     try {
       const created = await createUserApi({
@@ -188,7 +210,7 @@ export function UserManagementPage() {
         password: newPassword,
         firstName: newFirstName,
         lastName: newLastName,
-        designation: newDesignation || undefined,
+        designation: userFieldCfg.designation?.visible === false ? undefined : newDesignation || undefined,
         roleCodes: newRoleCodes,
       })
       setUsers((prev) => [created, ...prev])
@@ -215,64 +237,85 @@ export function UserManagementPage() {
             <h3 className="text-base font-bold text-slate-900">Create New SIOS User Account</h3>
             <p className="text-xs text-slate-500">Assign one or more roles at creation; user will be prompted to change password on first login.</p>
           </div>
-          <form onSubmit={handleCreateUser} className="grid gap-4 md:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">First Name *</label>
-              <input
-                required
-                value={newFirstName}
-                onChange={(e) => setNewFirstName(e.target.value)}
-                placeholder="e.g. Subham"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Last Name *</label>
-              <input
-                required
-                value={newLastName}
-                onChange={(e) => setNewLastName(e.target.value)}
-                placeholder="e.g. Behera"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Official Email *</label>
-              <input
-                required
-                type="email"
-                value={newEmail}
-                onChange={(e) => setNewEmail(e.target.value)}
-                placeholder="name@sios.odisha.gov.in"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Designation</label>
-              <input
-                value={newDesignation}
-                onChange={(e) => setNewDesignation(e.target.value)}
-                placeholder="e.g. District Nodal Officer"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div className="md:col-span-2">
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Temporary Password * (min 8 chars, uppercase, lowercase, number, special char)
-              </label>
-              <input
-                required
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Sios@2026!"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div className="md:col-span-2">
-              <label className="mb-2 block text-xs font-semibold text-slate-700">
-                Assign Roles (Multi-Role Supported) *
-              </label>
+          <form noValidate onSubmit={handleCreateUser} className="grid gap-4 md:grid-cols-2">
+            {userFieldCfg.firstName?.visible !== false && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  {userFieldCfg.firstName?.label ?? 'First Name'}
+                  {userFieldCfg.firstName?.required !== false ? ' *' : ''}
+                </label>
+                <input
+                  value={newFirstName}
+                  onChange={(e) => setNewFirstName(e.target.value)}
+                  placeholder="e.g. Subham"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+            )}
+            {userFieldCfg.lastName?.visible !== false && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  {userFieldCfg.lastName?.label ?? 'Last Name'}
+                  {userFieldCfg.lastName?.required !== false ? ' *' : ''}
+                </label>
+                <input
+                  value={newLastName}
+                  onChange={(e) => setNewLastName(e.target.value)}
+                  placeholder="e.g. Behera"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+            )}
+            {userFieldCfg.email?.visible !== false && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  {userFieldCfg.email?.label ?? 'Official Email'}
+                  {userFieldCfg.email?.required !== false ? ' *' : ''}
+                </label>
+                <input
+                  type="email"
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  placeholder="name@sios.odisha.gov.in"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+            )}
+            {userFieldCfg.designation?.visible !== false && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  {userFieldCfg.designation?.label ?? 'Designation'}
+                  {userFieldCfg.designation?.required ? ' *' : ''}
+                </label>
+                <input
+                  value={newDesignation}
+                  onChange={(e) => setNewDesignation(e.target.value)}
+                  placeholder="e.g. District Nodal Officer"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+            )}
+            {userFieldCfg.password?.visible !== false && (
+              <div className="md:col-span-2">
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  {userFieldCfg.password?.label ?? 'Temporary Password'}
+                  {userFieldCfg.password?.required !== false ? ' *' : ''} (min {userFieldCfg.password?.minLength ?? 8} chars, uppercase, lowercase, number, special char)
+                </label>
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Sios@2026!"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+            )}
+            {userFieldCfg.roleCodes?.visible !== false && (
+              <div className="md:col-span-2">
+                <label className="mb-2 block text-xs font-semibold text-slate-700">
+                  {userFieldCfg.roleCodes?.label ?? 'Assign Roles'} (Multi-Role Supported)
+                  {userFieldCfg.roleCodes?.required !== false ? ' *' : ''}
+                </label>
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {roles.map((r) => {
                   const checked = newRoleCodes.includes(r.code)
@@ -294,6 +337,7 @@ export function UserManagementPage() {
                 })}
               </div>
             </div>
+            )}
             <div className="md:col-span-2 flex justify-end gap-2">
               <button
                 type="button"

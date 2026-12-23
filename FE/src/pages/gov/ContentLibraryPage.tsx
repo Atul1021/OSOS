@@ -15,11 +15,14 @@ import {
   UploadCloud,
   X,
 } from 'lucide-react'
+import { usePermissionCheck } from '../../components/auth/PermissionGate'
 import { ModuleLogDrawer } from '../../components/overlays/ModuleLogDrawer'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Pagination } from '../../components/ui/Pagination'
 import { SelectDropdown } from '../../components/ui/SelectDropdown'
 import { getAccessToken } from '../../services/apiClient'
+import { fetchRegistrationConfig, type RegistrationFieldConfig } from '../../services/authClient'
+import { toFieldConfigMap, validateConfiguredSelect, validateConfiguredText } from '../../utils/formConfigRules'
 import {
   deleteContentItemApi,
   fetchContentCategoriesApi,
@@ -62,6 +65,8 @@ function fileIcon(mime: string, name: string) {
 
 export function ContentLibraryPage() {
   const notify = useAppStore((s) => s.notify)
+  const { hasPermission } = usePermissionCheck()
+  const canManage = hasPermission('content:create')
 
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('table')
   const [stageChip, setStageChip] = useState<string>('')
@@ -109,6 +114,7 @@ export function ContentLibraryPage() {
   const [formTypeId, setFormTypeId] = useState('')
   const [formLoIds, setFormLoIds] = useState<string[]>([])
   const [submitting, setSubmitting] = useState(false)
+  const [contentFieldCfg, setContentFieldCfg] = useState<Record<string, RegistrationFieldConfig>>({})
 
   // Preview Modal
   const [previewData, setPreviewData] = useState<{
@@ -166,6 +172,12 @@ export function ContentLibraryPage() {
     void loadAll()
   }, [loadAll])
 
+  useEffect(() => {
+    fetchRegistrationConfig('CONTENT')
+      .then((res) => setContentFieldCfg(toFieldConfigMap(res.fields)))
+      .catch(() => {})
+  }, [])
+
   const validateFileSelection = (picked: File | null): boolean => {
     if (!picked) {
       setFile(null)
@@ -177,6 +189,12 @@ export function ContentLibraryPage() {
     if (blocked) {
       setFile(null)
       setFileError(`Executable files (${blocked}) are not allowed. Upload PDF, DOC, PPT, Image, Video, Audio, or E-Book files.`)
+      return false
+    }
+    const maxMb = contentFieldCfg.file?.maxSizeMb ?? 100
+    if (picked.size > maxMb * 1024 * 1024) {
+      setFile(null)
+      setFileError(`File exceeds the configured maximum size of ${maxMb} MB.`)
       return false
     }
     setFile(picked)
@@ -284,7 +302,26 @@ export function ContentLibraryPage() {
   const handleSubmitContent = async (e: FormEvent) => {
     e.preventDefault()
     if (!editingItem && !file) {
-      setFileError('Please select a file to upload.')
+      setFileError(contentFieldCfg.file?.errorMessage ?? 'Please select a file to upload.')
+      return
+    }
+    const checks = [
+      validateConfiguredSelect(formSessionId, contentFieldCfg.academicSessionId),
+      validateConfiguredSelect(formGradeId, contentFieldCfg.gradeId),
+      validateConfiguredSelect(formSubjectId, contentFieldCfg.subjectId),
+      validateConfiguredSelect(formChapterId, contentFieldCfg.chapterId),
+      validateConfiguredSelect(formTopicId, contentFieldCfg.topicId),
+      validateConfiguredSelect(formSubtopicId, contentFieldCfg.subtopicId),
+      validateConfiguredSelect(formLoIds, contentFieldCfg.learningOutcomeIds),
+      validateConfiguredText(title, contentFieldCfg.title),
+      validateConfiguredSelect(formTypeId, contentFieldCfg.contentTypeId),
+      validateConfiguredSelect(language, contentFieldCfg.language),
+      validateConfiguredText(tagsText, contentFieldCfg.tags),
+      validateConfiguredText(description, contentFieldCfg.description),
+    ]
+    const firstErr = checks.find(Boolean)
+    if (firstErr) {
+      notify(firstErr)
       return
     }
     setSubmitting(true)
@@ -444,13 +481,15 @@ export function ContentLibraryPage() {
             >
               <RefreshCw className="h-3.5 w-3.5" /> Refresh
             </button>
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B7A75] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#096460]"
-            >
-              <UploadCloud className="h-3.5 w-3.5" /> Upload Content
-            </button>
+            {canManage && (
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B7A75] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#096460]"
+              >
+                <UploadCloud className="h-3.5 w-3.5" /> Upload Content
+              </button>
+            )}
           </div>
         </div>
 
@@ -614,24 +653,28 @@ export function ContentLibraryPage() {
                         >
                           <Eye className="h-3.5 w-3.5" /> Preview
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(item)}
-                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await deleteContentItemApi(item.id)
-                            notify('Content moved to archive')
-                            await loadAll()
-                          }}
-                          className="rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {canManage && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(item)}
+                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await deleteContentItemApi(item.id)
+                                notify('Content moved to archive')
+                                await loadAll()
+                              }}
+                              className="rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -646,7 +689,7 @@ export function ContentLibraryPage() {
                   <th className="px-3 py-2.5">Content Type</th>
                   <th className="px-3 py-2.5">LOs &amp; Tags</th>
                   <th className="px-3 py-2.5">Version</th>
-                  <th className="px-3 py-2.5">Status</th>
+                  {canManage && <th className="px-3 py-2.5">Status</th>}
                   <th className="px-3 py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
@@ -708,27 +751,29 @@ export function ContentLibraryPage() {
                           v{item.currentVersion}.0 ({item.versions.length})
                         </button>
                       </td>
-                      <td className="px-3 py-2.5">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const next = item.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE'
-                            await updateContentItemApi(item.id, { status: next })
-                            notify(`Marked ${next.toLowerCase()}`)
-                            await loadAll()
-                          }}
-                          className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
-                            item.status === 'ACTIVE' ? 'bg-[#0B7A75]' : 'bg-slate-300'
-                          }`}
-                          title={item.status === 'ACTIVE' ? 'Active' : 'Inactive'}
-                        >
-                          <span
-                            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition ${
-                              item.status === 'ACTIVE' ? 'translate-x-4.5' : 'translate-x-1'
+                      {canManage && (
+                        <td className="px-3 py-2.5">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const next = item.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE'
+                              await updateContentItemApi(item.id, { status: next })
+                              notify(`Marked ${next.toLowerCase()}`)
+                              await loadAll()
+                            }}
+                            className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
+                              item.status === 'ACTIVE' ? 'bg-[#0B7A75]' : 'bg-slate-300'
                             }`}
-                          />
-                        </button>
-                      </td>
+                            title={item.status === 'ACTIVE' ? 'Active' : 'Inactive'}
+                          >
+                            <span
+                              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition ${
+                                item.status === 'ACTIVE' ? 'translate-x-4.5' : 'translate-x-1'
+                              }`}
+                            />
+                          </button>
+                        </td>
+                      )}
                       <td className="px-3 py-2.5 text-right">
                         <div className="inline-flex items-center gap-1.5">
                           <button
@@ -738,24 +783,28 @@ export function ContentLibraryPage() {
                           >
                             <Eye className="h-3 w-3" /> Preview
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(item)}
-                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await deleteContentItemApi(item.id)
-                              notify('Content moved to archive')
-                              await loadAll()
-                            }}
-                            className="rounded-lg border border-rose-200 bg-white p-1 text-rose-600 hover:bg-rose-50"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          {canManage && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(item)}
+                                className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await deleteContentItemApi(item.id)
+                                  notify('Content moved to archive')
+                                  await loadAll()
+                                }}
+                                className="rounded-lg border border-rose-200 bg-white p-1 text-rose-600 hover:bg-rose-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -787,8 +836,9 @@ export function ContentLibraryPage() {
         createPortal(
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
             <form
+              noValidate
               onSubmit={handleSubmitContent}
-              className="flex max-h-[86vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+              className="flex max-h-[70vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
             >
               <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-3">
                 <div>
@@ -816,18 +866,26 @@ export function ContentLibraryPage() {
                   </div>
 
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block font-semibold text-slate-700">Academic Session</label>
-                      <SelectDropdown
-                        size="sm"
-                        value={formSessionId}
-                        placeholder="All Sessions"
-                        options={[{ value: '', label: 'All Sessions' }, ...sessions.map((s) => ({ value: s.id, label: s.name }))]}
-                        onChange={setFormSessionId}
-                      />
-                    </div>
+                    {contentFieldCfg.academicSessionId?.visible !== false && (
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block font-semibold text-slate-700">
+                          {contentFieldCfg.academicSessionId?.label ?? 'Academic Session'}
+                          {contentFieldCfg.academicSessionId?.required ? ' *' : ''}
+                        </label>
+                        <SelectDropdown
+                          size="sm"
+                          value={formSessionId}
+                          placeholder="All Sessions"
+                          options={[{ value: '', label: 'All Sessions' }, ...sessions.map((s) => ({ value: s.id, label: s.name }))]}
+                          onChange={setFormSessionId}
+                        />
+                      </div>
+                    )}
                     <div>
-                      <label className="mb-1 block font-semibold text-slate-700">Course / Grade *</label>
+                      <label className="mb-1 block font-semibold text-slate-700">
+                        {contentFieldCfg.gradeId?.label ?? 'Course / Grade'}
+                        {contentFieldCfg.gradeId?.required !== false ? ' *' : ''}
+                      </label>
                       <SelectDropdown
                         size="sm"
                         value={formGradeId}
@@ -843,7 +901,10 @@ export function ContentLibraryPage() {
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block font-semibold text-slate-700">Subject *</label>
+                      <label className="mb-1 block font-semibold text-slate-700">
+                        {contentFieldCfg.subjectId?.label ?? 'Subject'}
+                        {contentFieldCfg.subjectId?.required !== false ? ' *' : ''}
+                      </label>
                       <SelectDropdown
                         size="sm"
                         searchable
@@ -858,51 +919,67 @@ export function ContentLibraryPage() {
                         }}
                       />
                     </div>
-                    <div>
-                      <label className="mb-1 block font-semibold text-slate-700">Chapter</label>
-                      <SelectDropdown
-                        size="sm"
-                        value={formChapterId}
-                        placeholder="Select Chapter"
-                        options={formChapters.map((c) => ({ value: c.id, label: c.title }))}
-                        onChange={(v) => {
-                          setFormChapterId(v)
-                          setFormTopicId('')
-                          setFormSubtopicId('')
-                        }}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block font-semibold text-slate-700">Topic</label>
-                      <SelectDropdown
-                        size="sm"
-                        disabled={!formChapterId}
-                        value={formTopicId}
-                        placeholder="Select Topic"
-                        options={formTopics.map((t) => ({ value: t.id, label: t.title }))}
-                        onChange={(v) => {
-                          setFormTopicId(v)
-                          setFormSubtopicId('')
-                        }}
-                      />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block font-semibold text-slate-700">Subtopic</label>
-                      <SelectDropdown
-                        size="sm"
-                        disabled={!formTopicId}
-                        value={formSubtopicId}
-                        placeholder="Select Subtopic"
-                        options={formSubtopics.map((s) => ({ value: s.id, label: s.title }))}
-                        onChange={setFormSubtopicId}
-                      />
-                    </div>
+                    {contentFieldCfg.chapterId?.visible !== false && (
+                      <div>
+                        <label className="mb-1 block font-semibold text-slate-700">
+                          {contentFieldCfg.chapterId?.label ?? 'Chapter'}
+                          {contentFieldCfg.chapterId?.required ? ' *' : ''}
+                        </label>
+                        <SelectDropdown
+                          size="sm"
+                          value={formChapterId}
+                          placeholder="Select Chapter"
+                          options={formChapters.map((c) => ({ value: c.id, label: c.title }))}
+                          onChange={(v) => {
+                            setFormChapterId(v)
+                            setFormTopicId('')
+                            setFormSubtopicId('')
+                          }}
+                        />
+                      </div>
+                    )}
+                    {contentFieldCfg.topicId?.visible !== false && (
+                      <div>
+                        <label className="mb-1 block font-semibold text-slate-700">
+                          {contentFieldCfg.topicId?.label ?? 'Topic'}
+                          {contentFieldCfg.topicId?.required ? ' *' : ''}
+                        </label>
+                        <SelectDropdown
+                          size="sm"
+                          disabled={!formChapterId}
+                          value={formTopicId}
+                          placeholder="Select Topic"
+                          options={formTopics.map((t) => ({ value: t.id, label: t.title }))}
+                          onChange={(v) => {
+                            setFormTopicId(v)
+                            setFormSubtopicId('')
+                          }}
+                        />
+                      </div>
+                    )}
+                    {contentFieldCfg.subtopicId?.visible !== false && (
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block font-semibold text-slate-700">
+                          {contentFieldCfg.subtopicId?.label ?? 'Subtopic'}
+                          {contentFieldCfg.subtopicId?.required ? ' *' : ''}
+                        </label>
+                        <SelectDropdown
+                          size="sm"
+                          disabled={!formTopicId}
+                          value={formSubtopicId}
+                          placeholder="Select Subtopic"
+                          options={formSubtopics.map((s) => ({ value: s.id, label: s.title }))}
+                          onChange={setFormSubtopicId}
+                        />
+                      </div>
+                    )}
                   </div>
 
-                  {formOutcomes.length > 0 && (
+                  {contentFieldCfg.learningOutcomeIds?.visible !== false && formOutcomes.length > 0 && (
                     <div>
                       <label className="mb-1 block font-semibold text-slate-700">
-                        Applicable Learning Outcomes (LOs)
+                        {contentFieldCfg.learningOutcomeIds?.label ?? 'Applicable Learning Outcomes (LOs)'}
+                        {contentFieldCfg.learningOutcomeIds?.required ? ' *' : ''}
                       </label>
                       <div className="max-h-24 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2">
                         {formOutcomes.map((lo) => {
@@ -935,7 +1012,7 @@ export function ContentLibraryPage() {
                   {!editingItem && (
                     <div>
                       <label className="mb-1 block font-semibold text-slate-700">
-                        Learning Material File * (max 100 MB)
+                        {contentFieldCfg.file?.label ?? 'Learning Material File'} * (max {contentFieldCfg.file?.maxSizeMb ?? 100} MB)
                       </label>
                       <label
                         onDragOver={(e) => {
@@ -974,9 +1051,11 @@ export function ContentLibraryPage() {
                   )}
 
                   <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Title *</label>
+                    <label className="mb-1 block font-semibold text-slate-700">
+                      {contentFieldCfg.title?.label ?? 'Title'}
+                      {contentFieldCfg.title?.required !== false ? ' *' : ''}
+                    </label>
                     <input
-                      required
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
                       placeholder="e.g., Quadratic Equations Lecture & Notes"
@@ -985,58 +1064,78 @@ export function ContentLibraryPage() {
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="mb-1 block font-semibold text-slate-700">Content Type</label>
-                      <SelectDropdown
-                        size="sm"
-                        value={formTypeId}
-                        placeholder="Select Type"
-                        options={types
-                          .filter((t) => t.status === 'ACTIVE')
-                          .map((t) => ({ value: t.id, label: t.name }))}
-                        onChange={setFormTypeId}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block font-semibold text-slate-700">Language</label>
-                      <SelectDropdown
-                        size="sm"
-                        value={language}
-                        placeholder="Select Language"
-                        options={
-                          languages.length > 0
-                            ? languages.map((l) => ({ value: l.code, label: l.name }))
-                            : [
-                                { value: 'en', label: 'English' },
-                                { value: 'or', label: 'Odia' },
-                                { value: 'hi', label: 'Hindi' },
-                              ]
-                        }
-                        onChange={setLanguage}
-                      />
-                    </div>
+                    {contentFieldCfg.contentTypeId?.visible !== false && (
+                      <div>
+                        <label className="mb-1 block font-semibold text-slate-700">
+                          {contentFieldCfg.contentTypeId?.label ?? 'Content Type'}
+                          {contentFieldCfg.contentTypeId?.required ? ' *' : ''}
+                        </label>
+                        <SelectDropdown
+                          size="sm"
+                          value={formTypeId}
+                          placeholder="Select Type"
+                          options={types
+                            .filter((t) => t.status === 'ACTIVE')
+                            .map((t) => ({ value: t.id, label: t.name }))}
+                          onChange={setFormTypeId}
+                        />
+                      </div>
+                    )}
+                    {contentFieldCfg.language?.visible !== false && (
+                      <div>
+                        <label className="mb-1 block font-semibold text-slate-700">
+                          {contentFieldCfg.language?.label ?? 'Language'}
+                          {contentFieldCfg.language?.required ? ' *' : ''}
+                        </label>
+                        <SelectDropdown
+                          size="sm"
+                          value={language}
+                          placeholder="Select Language"
+                          options={
+                            languages.length > 0
+                              ? languages.map((l) => ({ value: l.code, label: l.name }))
+                              : [
+                                  { value: 'en', label: 'English' },
+                                  { value: 'or', label: 'Odia' },
+                                  { value: 'hi', label: 'Hindi' },
+                                ]
+                          }
+                          onChange={setLanguage}
+                        />
+                      </div>
+                    )}
                   </div>
 
-                  <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Tags (comma-separated)</label>
-                    <input
-                      value={tagsText}
-                      onChange={(e) => setTagsText(e.target.value)}
-                      placeholder="e.g., algebra, revision"
-                      className="h-9 w-full rounded-lg border border-slate-200 px-3 outline-none focus:border-[#0B7A75]"
-                    />
-                  </div>
+                  {contentFieldCfg.tags?.visible !== false && (
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">
+                        {contentFieldCfg.tags?.label ?? 'Tags'} (comma-separated)
+                        {contentFieldCfg.tags?.required ? ' *' : ''}
+                      </label>
+                      <input
+                        value={tagsText}
+                        onChange={(e) => setTagsText(e.target.value)}
+                        placeholder="e.g., algebra, revision"
+                        className="h-9 w-full rounded-lg border border-slate-200 px-3 outline-none focus:border-[#0B7A75]"
+                      />
+                    </div>
+                  )}
 
-                  <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Description</label>
-                    <textarea
-                      rows={2}
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      placeholder="Brief overview of the learning material…"
+                  {contentFieldCfg.description?.visible !== false && (
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">
+                        {contentFieldCfg.description?.label ?? 'Description'}
+                        {contentFieldCfg.description?.required ? ' *' : ''}
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                        placeholder="Brief overview of the learning material…"
                       className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-[#0B7A75]"
                     />
                   </div>
+                  )}
                 </div>
               </div>
 
@@ -1078,7 +1177,7 @@ export function ContentLibraryPage() {
       {previewData &&
         createPortal(
           <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-            <div className="flex max-h-[86vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex max-h-[70vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
               <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-3">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">
@@ -1108,16 +1207,16 @@ export function ContentLibraryPage() {
               </div>
               <div className="flex-1 overflow-auto bg-slate-100 p-4">
                 {previewData.mimeType.startsWith('image/') || /\.(png|jpg|jpeg|webp|svg)$/i.test(previewData.fileName) ? (
-                  <img src={previewData.url} alt={previewData.title} className="mx-auto max-h-[68vh] rounded-lg object-contain shadow" />
+                  <img src={previewData.url} alt={previewData.title} className="mx-auto max-h-[52vh] rounded-lg object-contain shadow" />
                 ) : previewData.mimeType.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(previewData.fileName) ? (
-                  <video src={previewData.url} controls className="mx-auto max-h-[68vh] w-full rounded-lg bg-black shadow" />
+                  <video src={previewData.url} controls className="mx-auto max-h-[52vh] w-full rounded-lg bg-black shadow" />
                 ) : previewData.mimeType.startsWith('audio/') || /\.(mp3|wav|ogg|m4a)$/i.test(previewData.fileName) ? (
                   <div className="mx-auto max-w-md rounded-xl bg-white p-6 text-center shadow">
                     <Music className="mx-auto mb-3 h-10 w-10 text-[#0B7A75]" />
                     <audio src={previewData.url} controls className="w-full" />
                   </div>
                 ) : previewData.mimeType === 'application/pdf' || previewData.fileName.toLowerCase().endsWith('.pdf') ? (
-                  <iframe src={previewData.url} title={previewData.title} className="h-[68vh] w-full rounded-lg border bg-white" />
+                  <iframe src={previewData.url} title={previewData.title} className="h-[52vh] w-full rounded-lg border bg-white" />
                 ) : (
                   <div className="mx-auto max-w-md rounded-xl bg-white p-6 text-center shadow">
                     <FileText className="mx-auto mb-2 h-10 w-10 text-[#0B7A75]" />
@@ -1153,7 +1252,7 @@ export function ContentLibraryPage() {
       {versionModalItem &&
         createPortal(
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-            <div className="flex max-h-[86vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Version History — {versionModalItem.title}</h3>
@@ -1185,41 +1284,43 @@ export function ContentLibraryPage() {
                 </div>
               ))}
             </div>
-            <form onSubmit={handleUploadVersion} className="space-y-3 border-t border-slate-200 bg-slate-50 p-5 text-xs">
-              <div className="font-bold text-slate-800">Upload New Version (v{versionModalItem.currentVersion + 1}.0)</div>
-              <input
-                type="file"
-                required
-                onChange={(e) => {
-                  const picked = e.target.files?.[0] ?? null
-                  if (picked && BLOCKED_EXECUTABLE_EXTS.some((ext) => picked.name.toLowerCase().endsWith(ext))) {
-                    notify('Executable files are blocked')
-                    setVersionFile(null)
-                    return
-                  }
-                  setVersionFile(picked)
-                }}
-                className="w-full rounded-lg border border-slate-200 bg-white p-2"
-              />
-              <input
-                value={versionNote}
-                onChange={(e) => setVersionNote(e.target.value)}
-                placeholder="What changed in this version?"
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 outline-none focus:border-[#0B7A75]"
-              />
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setVersionModalItem(null)} className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 font-semibold text-slate-600">
-                  Close
-                </button>
-                <button
-                  type="submit"
-                  disabled={!versionFile || uploadingVersion}
-                  className="rounded-lg bg-[#0B7A75] px-4 py-2 font-semibold text-white hover:bg-[#096460] disabled:opacity-60"
-                >
-                  {uploadingVersion ? 'Uploading…' : 'Upload Version'}
-                </button>
-              </div>
-            </form>
+            {canManage && (
+              <form onSubmit={handleUploadVersion} className="space-y-3 border-t border-slate-200 bg-slate-50 p-5 text-xs">
+                <div className="font-bold text-slate-800">Upload New Version (v{versionModalItem.currentVersion + 1}.0)</div>
+                <input
+                  type="file"
+                  required
+                  onChange={(e) => {
+                    const picked = e.target.files?.[0] ?? null
+                    if (picked && BLOCKED_EXECUTABLE_EXTS.some((ext) => picked.name.toLowerCase().endsWith(ext))) {
+                      notify('Executable files are blocked')
+                      setVersionFile(null)
+                      return
+                    }
+                    setVersionFile(picked)
+                  }}
+                  className="w-full rounded-lg border border-slate-200 bg-white p-2"
+                />
+                <input
+                  value={versionNote}
+                  onChange={(e) => setVersionNote(e.target.value)}
+                  placeholder="What changed in this version?"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 outline-none focus:border-[#0B7A75]"
+                />
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setVersionModalItem(null)} className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 font-semibold text-slate-600">
+                    Close
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!versionFile || uploadingVersion}
+                    className="rounded-lg bg-[#0B7A75] px-4 py-2 font-semibold text-white hover:bg-[#096460] disabled:opacity-60"
+                  >
+                    {uploadingVersion ? 'Uploading…' : 'Upload Version'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>,
         document.body,

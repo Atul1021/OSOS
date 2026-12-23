@@ -2,10 +2,9 @@ import { HierarchyLevelType, Prisma } from '@prisma/client'
 import { Router } from 'express'
 import { z } from 'zod'
 import {
-  DEFAULT_CENTRE_REGISTRATION_FIELDS,
-  DEFAULT_STUDENT_REGISTRATION_FIELDS,
-  mergeCentreRegistrationFields,
-  mergeRegistrationFields,
+  getDefaultFieldsForFormType,
+  mergeFieldsForFormType,
+  type ConfigFormType,
 } from '../config/registrationDefaults.js'
 import { prisma } from '../lib/prisma.js'
 import { buildScopeFilter, recordAuditEvent, requireAuth, requirePermission, type AuthContext } from '../middleware/rbac.js'
@@ -86,13 +85,15 @@ orgRouter.get('/geo/blocks', async (req, res) => {
   res.json({ ok: true, items: blocks })
 })
 
+const VALID_FORM_TYPES = ['STUDENT', 'CENTRE', 'USER', 'CONTENT', 'SYLLABUS'] as const
+
 orgRouter.get('/registration-config', async (req, res) => {
-  const formType = req.query.formType === 'CENTRE' ? 'CENTRE' : 'STUDENT'
+  const rawType = typeof req.query.formType === 'string' ? req.query.formType : 'STUDENT'
+  const formType: ConfigFormType = (VALID_FORM_TYPES as readonly string[]).includes(rawType)
+    ? (rawType as ConfigFormType)
+    : 'STUDENT'
   const record = await prisma.registrationFormConfig.findUnique({ where: { formType } })
-  const fields =
-    formType === 'STUDENT'
-      ? mergeRegistrationFields(record?.fields)
-      : mergeCentreRegistrationFields(record?.fields)
+  const fields = mergeFieldsForFormType(formType, record?.fields)
   res.json({
     ok: true,
     formType,
@@ -127,15 +128,15 @@ const regFieldSchema = z.object({
   isCustom: z.boolean().optional(),
   visible: z.boolean(),
   required: z.boolean(),
-  minLength: z.number().int().min(0).max(500).optional(),
-  maxLength: z.number().int().min(1).max(500).optional(),
+  minLength: z.number().int().min(0).max(2000).optional(),
+  maxLength: z.number().int().min(1).max(5000).optional(),
   digitsOnly: z.boolean().optional(),
   lettersOnly: z.boolean().optional(),
   uniqueCheck: z.boolean().optional(),
   minAge: z.number().int().min(0).max(100).nullable().optional(),
   noFutureDate: z.boolean().optional(),
   uploadMode: z.enum(['image', 'document']).optional(),
-  maxSizeMb: z.number().int().min(1).max(20).optional(),
+  maxSizeMb: z.number().int().min(1).max(200).optional(),
   blockDoubleExt: z.boolean().optional(),
   options: z.array(regOptionSchema).max(30).optional(),
   subFields: z.array(regSubFieldSchema).max(20).optional(),
@@ -144,7 +145,7 @@ const regFieldSchema = z.object({
 
 orgRouter.post('/registration-config', requireAuth, async (req, res) => {
   const schema = z.object({
-    formType: z.enum(['STUDENT', 'CENTRE']).default('STUDENT'),
+    formType: z.enum(VALID_FORM_TYPES).default('STUDENT'),
     reset: z.boolean().optional(),
     fields: z.array(regFieldSchema).optional(),
   })
@@ -155,14 +156,9 @@ orgRouter.post('/registration-config', requireAuth, async (req, res) => {
   }
 
   const { formType, reset, fields } = parsed.data
-  const nextFields =
-    formType === 'STUDENT'
-      ? reset
-        ? DEFAULT_STUDENT_REGISTRATION_FIELDS
-        : mergeRegistrationFields(fields)
-      : reset
-        ? DEFAULT_CENTRE_REGISTRATION_FIELDS
-        : mergeCentreRegistrationFields(fields)
+  const nextFields = reset
+    ? getDefaultFieldsForFormType(formType)
+    : mergeFieldsForFormType(formType, fields)
 
   const saved = await prisma.registrationFormConfig.upsert({
     where: { formType },

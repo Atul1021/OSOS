@@ -10,6 +10,7 @@ import helmet from 'helmet'
 import { rateLimit } from 'express-rate-limit'
 import { tutorRouter } from './routes/tutorRoutes.js'
 import { portalRouter } from './routes/portalRoutes.js'
+import { studentRouter } from './routes/studentRoutes.js'
 import { whatsappRouter } from './routes/whatsappRoutes.js'
 import { approvalRouter } from './routes/approvalRoutes.js'
 import { authRouter } from './routes/authRoutes.js'
@@ -100,6 +101,7 @@ app.use('/api/content-library', contentLibraryRouter)
 app.use('/api/soap', soapRouter)
 app.use('/api/ai/tutor', tutorRouter)
 app.use('/api/portal', portalRouter)
+app.use('/api/student', studentRouter)
 app.use('/api/whatsapp', whatsappRouter)
 const dbUrl = process.env.DATABASE_URL || process.env.SIOS_DATABASE_URL
 if (!publicDemo && dbUrl) {
