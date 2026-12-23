@@ -225,7 +225,7 @@ export const ROLES: RoleDefinition[] = [
     groups: [
       {
         label: 'STUDENT',
-        links: ['Home', 'AI Tutor', 'My Learning', 'Assessments', 'Homework', 'My Progress', 'Communication'],
+        links: ['Home', 'My Learning', 'AI Study Studio', 'Quizzes & Homework', 'My Progress', 'Communication'],
       },
     ],
     defaultScope: makeScope({

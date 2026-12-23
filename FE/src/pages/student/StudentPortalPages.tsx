@@ -1,562 +1,1362 @@
-import { useUiCopy } from '../../i18n/useUiCopy'
-import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { ArrowRight, Award, Bell, CheckCircle2, Clock, Download, Headphones, HelpCircle, Lightbulb, Megaphone, MessageSquare, Mic, Play, ShieldCheck, Sparkles } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import {
+  ArrowRight,
+  Bell,
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  Eye,
+  FileText,
+  Headphones,
+  HelpCircle,
+  Megaphone,
+  MessageSquare,
+  Mic,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Target,
+  X,
+} from 'lucide-react'
+import { EmptyState } from '../../components/ui/EmptyState'
+import { Pagination } from '../../components/ui/Pagination'
+import { SelectDropdown } from '../../components/ui/SelectDropdown'
+import { getAccessToken } from '../../services/apiClient'
+import {
+  fetchStudentAssignmentsApi,
+  fetchStudentProgressApi,
+  fetchStudentQuizDetailApi,
+  fetchStudentQuizzesApi,
+  fetchStudentWorkspaceApi,
+  submitStudentAssignmentApi,
+  submitStudentQuizAttemptApi,
+  type StudentHomeworkItem,
+  type StudentProgressResponse,
+  type StudentQuizDetail,
+  type StudentQuizSummary,
+  type StudentWorkspaceMaterial,
+  type StudentWorkspaceProfile,
+  type StudentWorkspaceSubject,
+} from '../../services/studentClient'
 import { useAppStore } from '../../store/useAppStore'
-import { SiosMediaPlayer } from '../../components/student/SiosMediaPlayer'
 import { portalFetch } from '../../services/portalClient'
 
-export function StudentMyLearningPage() {
-  const { ui, displayCopy } = useUiCopy()
-  const navigate = useNavigate()
-  const [selectedSubject, setSelectedSubject] = useState('Science')
+export function StudentMyLearningPage({ initialSection = 'all' }: { initialSection?: 'all' | 'subjects' | 'materials' }) {
+  const notify = useAppStore((s) => s.notify)
+  const [searchParams] = useSearchParams()
+  const [loading, setLoading] = useState(true)
+  const [profile, setProfile] = useState<StudentWorkspaceProfile | null>(null)
+  const [subjects, setSubjects] = useState<StudentWorkspaceSubject[]>([])
+  const [selectedSubjectId, setSelectedSubjectId] = useState('')
+  const [expandedChapters, setExpandedChapters] = useState<Record<string, boolean>>({})
 
-  const subjects = [
-    {
-      name: 'Science',
-      grade: 'Grade 5 · CBSE / State Board · English Medium',
-      chapters: [
-        { id: 'earths-movement', title: "Earth's movement", desc: 'Rotation, revolution, day & night, and moon phases.', done: 1, total: 5, progress: 27 },
-        { id: 'earths-movement', title: 'States of matter', desc: 'Solids, liquids, gases, and thermal changes.', done: 3, total: 4, progress: 75 },
-      ],
-    },
-    {
-      name: 'Mathematics',
-      grade: 'Grade 5 · CBSE / State Board · English Medium',
-      chapters: [
-        { id: 'fractions', title: 'Fractions & Decimals', desc: 'Equivalent fractions, comparing, and number lines.', done: 2, total: 4, progress: 74 },
-      ],
-    },
-    {
-      name: 'English (Language & ORF)',
-      grade: 'Grade 5 · Foundational Literacy',
-      chapters: [
-        { id: 'orf', title: 'Reading Practice & Oral Fluency (ORF)', desc: 'Read-aloud passages with verbatim ASR WCPM feedback.', done: 2, total: 3, progress: 68, isOrf: true },
-      ],
-    },
-  ]
+  // Materials filter, sort & pagination
+  const [q, setQ] = useState('')
+  const [langFilter, setLangFilter] = useState('')
+  const [sortBy, setSortBy] = useState<'title' | 'createdAt'>('createdAt')
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
+  const [matPage, setMatPage] = useState(1)
+  const [matPageSize, setMatPageSize] = useState(6)
 
-  const current = subjects.find((s) => s.name === selectedSubject) ?? subjects[0]
+  // Preview Modal
+  const [previewData, setPreviewData] = useState<{
+    title: string
+    fileName: string
+    mimeType: string
+    url: string
+  } | null>(null)
+
+  const loadWorkspace = useCallback(async () => {
+    setLoading(true)
+    try {
+      const res = await fetchStudentWorkspaceApi()
+      setProfile(res.profile)
+      setSubjects(res.subjects)
+      const paramSubj = searchParams.get('subjectId')
+      if (paramSubj && res.subjects.some((s) => s.id === paramSubj)) {
+        setSelectedSubjectId(paramSubj)
+      } else if (res.subjects.length > 0 && !res.subjects.some((s) => s.id === selectedSubjectId)) {
+        setSelectedSubjectId(res.subjects[0].id)
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to load My Learning')
+    } finally {
+      setLoading(false)
+    }
+  }, [notify, searchParams, selectedSubjectId])
+
+  useEffect(() => {
+    void loadWorkspace()
+  }, [loadWorkspace])
+
+  const current = subjects.find((s) => s.id === selectedSubjectId) ?? subjects[0]
+
+  const filteredMaterials = useMemo(() => {
+    if (!current) return []
+    const needle = q.trim().toLowerCase()
+    const list = current.materials.filter((m) => {
+      if (langFilter && m.language !== langFilter) return false
+      if (needle && !m.title.toLowerCase().includes(needle) && !m.code.toLowerCase().includes(needle)) return false
+      return true
+    })
+    return [...list].sort((a, b) => {
+      const cmp =
+        sortBy === 'title'
+          ? a.title.localeCompare(b.title)
+          : new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+      return sortDir === 'asc' ? cmp : -cmp
+    })
+  }, [current, q, langFilter, sortBy, sortDir])
+
+  const pagedMaterials = filteredMaterials.slice((matPage - 1) * matPageSize, matPage * matPageSize)
+
+  const openMaterialPreview = async (mat: StudentWorkspaceMaterial) => {
+    try {
+      const token = getAccessToken()
+      const res = await fetch(`/api/content-library/${mat.id}/file`, {
+        credentials: 'include',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      })
+      if (!res.ok) throw new Error('Unable to load file preview')
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      setPreviewData({
+        title: mat.title,
+        fileName: mat.fileName,
+        mimeType: mat.mimeType || blob.type,
+        url,
+      })
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Preview failed')
+    }
+  }
+
+  const closePreview = () => {
+    if (previewData?.url) URL.revokeObjectURL(previewData.url)
+    setPreviewData(null)
+  }
 
   return (
     <div className="space-y-4">
+      {/* Header + Subject Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5eeec] bg-white p-4 shadow-xs">
         <div>
-          <span className="text-[10px] font-bold tracking-wider text-[#087ea4] uppercase">{ui('ui.my-learning-curriculum')}</span>
-          <h1 className="font-[Manrope] text-lg font-extrabold text-[#173f4a]">{ui('ui.select-subject-chapter')}</h1>
-          <p className="text-xs text-[#6f8689]">{displayCopy(current.grade)}</p>
+          <span className="text-[10px] font-bold tracking-wider text-[#087ea4] uppercase">
+            MY LEARNING · CURRICULUM &amp; MATERIALS
+          </span>
+          <h1 className="font-[Manrope] text-lg font-extrabold text-[#173f4a]">
+            {current ? `${current.name} (${current.code})` : 'Select Subject'}
+          </h1>
+          <p className="text-xs text-[#6f8689]">
+            {[profile?.gradeName, profile?.schoolName].filter(Boolean).join(' · ') || 'Enrolled Subjects'}
+          </p>
         </div>
-        <div className="flex flex-wrap gap-1.5">
+
+        <div className="flex flex-wrap items-center gap-1.5">
           {subjects.map((s) => (
             <button
-              key={s.name}
+              key={s.id}
               type="button"
-              onClick={() => setSelectedSubject(s.name)}
+              onClick={() => {
+                setSelectedSubjectId(s.id)
+                setMatPage(1)
+              }}
               className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                selectedSubject === s.name
-                  ? 'bg-[#087ea4] text-white'
+                current?.id === s.id
+                  ? 'bg-[#0B7A75] text-white shadow-xs'
                   : 'border border-[#dce8e5] bg-[#f8fbfa] text-[#45676a] hover:bg-[#eef7f5]'
               }`}
             >
-              {displayCopy(s.name)}
+              {s.name}
             </button>
           ))}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        {current.chapters.map((ch) => (
-          <div key={ch.title} className="flex flex-col justify-between rounded-2xl border border-[#e5eeec] bg-white p-5 shadow-xs">
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="rounded-full bg-[#eaf7f2] px-2.5 py-0.5 text-[10px] font-bold text-[#087ea4]">
-                  {displayCopy(ch.done)}/{displayCopy(ch.total)} {' '}{ui('ui.topics-completed')}
-                </span>
-                <span className="text-xs font-extrabold text-[#087ea4]">{displayCopy(ch.progress)}%</span>
-              </div>
-              <h3 className="mt-2 font-[Manrope] text-base font-extrabold text-[#173f4a]">{displayCopy(ch.title)}</h3>
-              <p className="mt-1 text-xs text-[#6f8689]">{displayCopy(ch.desc)}</p>
-              <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#edf3f1]">
-                <div className="h-full rounded-full bg-[#00bfa6]" style={{ width: `${ch.progress}%` }} />
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                navigate(
-                  'isOrf' in ch && ch.isOrf
-                    ? '/app/student/oral-reading-orf'
-                    : `/app/student/learning-board?chapter=${ch.id}`,
-                )
-              }
-              className="mt-4 inline-flex w-fit items-center gap-1.5 rounded-xl bg-[#087ea4] px-4 py-2 text-xs font-bold text-white hover:bg-[#066b8c]"
-            >
-              {'isOrf' in ch && ch.isOrf ? <Mic size={13} /> : <Play size={13} />}
-              {ch.progress > 0 ? ui('ui.resume-learning') : ui('ui.start-learning')}
-            </button>
-          </div>
-        ))}
-      </div>
-
-      <SiosGrade10Library />
-    </div>
-  )
-}
-
-interface SiosSubjectPack {
-  id: string
-  subject: string
-  lessonCount: number
-  languages: string[]
-  sampleTitle: string
-  learningOutcome: string
-  durationMins: number
-  formats: string[]
-  hasIslInterpreter: boolean
-  hasCaptions: boolean
-}
-
-function SiosGrade10Library() {
-  const [items, setItems] = useState<SiosSubjectPack[]>([])
-  const [totalLessons, setTotalLessons] = useState(300)
-  const [search, setSearch] = useState('')
-  const [langFilter, setLangFilter] = useState('')
-  const [activePack, setActivePack] = useState<SiosSubjectPack | null>(null)
-
-  useEffect(() => {
-    const params = new URLSearchParams()
-    if (search.trim()) params.set('subject', search.trim())
-    if (langFilter) params.set('language', langFilter)
-    void portalFetch<{ totalLessons: number; items: SiosSubjectPack[] }>(`/curriculum?${params.toString()}`)
-      .then((res) => {
-        setItems(res.items)
-        setTotalLessons(res.totalLessons)
-      })
-      .catch(() => {})
-  }, [search, langFilter])
-
-  return (
-    <div className="space-y-3 rounded-2xl border border-[#e5eeec] bg-white p-5 shadow-xs">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <span className="text-[10px] font-bold tracking-wider text-[#087ea4] uppercase">
-            SIOS Odisha Grade 10 Repository · {totalLessons} Lessons
-          </span>
-          <h2 className="font-[Manrope] text-base font-extrabold text-[#173f4a]">
-            12-Subject E-Content Library (5–20 min Chunks, ISL & Offline Ready)
-          </h2>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search subject..."
-            className="rounded-xl border border-[#dce8e5] bg-[#f8fbfa] px-3 py-1.5 text-xs text-[#173f4a]"
-          />
-          <select
-            value={langFilter}
-            onChange={(e) => setLangFilter(e.target.value)}
-            className="rounded-xl border border-[#dce8e5] bg-[#f8fbfa] px-3 py-1.5 text-xs font-semibold text-[#173f4a]"
+          <button
+            type="button"
+            onClick={() => void loadWorkspace()}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#dce8e5] bg-white text-[#45676a] hover:bg-[#f8fbfa]"
+            title="Refresh"
           >
-            <option value="">All Languages</option>
-            <option value="or">Odia (or)</option>
-            <option value="en">English (en)</option>
-            <option value="hi">Hindi (hi)</option>
-            <option value="sa">Sanskrit (sa)</option>
-          </select>
+            <RefreshCw size={13} />
+          </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        {items.map((s) => (
-          <div key={s.id} className="flex flex-col justify-between rounded-xl border border-[#e3eeeb] bg-[#f8fbfa] p-4">
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-[Manrope] text-sm font-extrabold text-[#173f4a]">{s.subject}</span>
-                <span className="rounded-full bg-[#eaf7f2] px-2 py-0.5 text-[10px] font-bold text-[#087ea4]">
-                  {s.lessonCount} lessons
+      {loading ? (
+        <div className="rounded-2xl border border-[#e5eeec] bg-white py-12 text-center text-xs text-[#6f8689]">
+          Loading your subjects, syllabus &amp; materials…
+        </div>
+      ) : !current ? (
+        <div className="rounded-2xl border border-[#e5eeec] bg-white p-6">
+          <EmptyState
+            title="No Enrolled Subjects Found"
+            description="Your enrolled subjects will appear here once your admission and subject mapping are active."
+          />
+        </div>
+      ) : (
+        <>
+          {(initialSection === 'all' || initialSection === 'subjects') && (
+          <div className="rounded-2xl border border-[#e5eeec] bg-white p-5 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <BookOpen size={16} className="text-[#0B7A75]" />
+                <h2 className="font-[Manrope] text-sm font-extrabold text-[#173f4a]">
+                  Syllabus Chapters ({current.chapters.length})
+                </h2>
+              </div>
+              {current.learningOutcomes.length > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#eef8f6] px-2.5 py-0.5 text-[11px] font-semibold text-[#0B7A75]">
+                  <Target size={12} /> {current.learningOutcomes.length} Learning Outcomes
                 </span>
-              </div>
-              <p className="mt-1 text-xs font-semibold text-[#31565a]">{s.sampleTitle}</p>
-              <p className="mt-1 text-[11px] text-[#6f8689]">{s.learningOutcome}</p>
-              <div className="mt-2 flex flex-wrap gap-1 text-[10px] font-semibold text-[#45676a]">
-                <span className="rounded bg-white px-1.5 py-0.5 border border-[#dce8e5]">{s.durationMins} min</span>
-                {s.hasIslInterpreter && <span className="rounded bg-white px-1.5 py-0.5 border border-[#dce8e5]">ISL + Captions</span>}
-                {s.formats.slice(0, 2).map((f) => (
-                  <span key={f} className="rounded bg-white px-1.5 py-0.5 border border-[#dce8e5]">{f}</span>
-                ))}
-              </div>
+              )}
             </div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setActivePack(s)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#087ea4] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#06698a]"
-              >
-                <Play size={12} /> Open Player
-              </button>
-              <a
-                href={`/api/portal/lessons/${s.id}/media?format=offline`}
-                download
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#b9d9d2] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#087ea4] hover:bg-[#eef7f5]"
-              >
-                <Download size={12} /> Offline Pack
-              </a>
-            </div>
+
+            {current.chapters.length === 0 ? (
+              <EmptyState
+                title="No Syllabus Chapters Published Yet"
+                description={`Chapters and topics for ${current.name} will appear here once added.`}
+              />
+            ) : (
+              <div className="space-y-2.5">
+                {current.chapters.map((ch) => {
+                  const isOpen = expandedChapters[ch.id] ?? false
+                  const chMaterials = current.materials.filter((m) => m.chapterId === ch.id).length
+                  return (
+                    <div key={ch.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedChapters((p) => ({ ...p, [ch.id]: !isOpen }))}
+                        className="flex w-full flex-wrap items-center justify-between gap-2 bg-slate-50/80 px-4 py-3 text-left hover:bg-slate-100/70"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span className="text-slate-500">
+                            {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                          </span>
+                          <span className="rounded bg-[#eef8f6] px-2 py-0.5 font-mono text-[11px] font-bold text-[#0B7A75]">
+                            Ch {ch.displayOrder}
+                          </span>
+                          <div>
+                            <div className="text-sm font-bold text-slate-900">{ch.title}</div>
+                            {ch.description && <div className="text-[11px] text-slate-500">{ch.description}</div>}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">
+                            {ch.topics.length} Topics
+                          </span>
+                          <span className="rounded-full bg-[#eef8f6] px-2 py-0.5 text-[10px] font-semibold text-[#0B7A75]">
+                            {chMaterials} Materials
+                          </span>
+                        </div>
+                      </button>
+
+                      {isOpen && (
+                        <div className="divide-y divide-slate-100 border-t border-slate-200 bg-white px-5 py-2.5">
+                          {ch.topics.length === 0 ? (
+                            <p className="py-2 text-xs text-slate-400">No topics listed under this chapter yet.</p>
+                          ) : (
+                            ch.topics.map((topic) => (
+                              <div key={topic.id} className="py-2">
+                                <div className="text-xs font-semibold text-slate-800">
+                                  {topic.displayOrder}. {topic.title}
+                                </div>
+                                {topic.subtopics.length > 0 && (
+                                  <div className="mt-1.5 ml-4 flex flex-wrap gap-1.5">
+                                    {topic.subtopics.map((sub) => (
+                                      <span
+                                        key={sub.id}
+                                        className="rounded-lg bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600 ring-1 ring-slate-200"
+                                      >
+                                        {topic.displayOrder}.{sub.displayOrder} {sub.title}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
           </div>
-        ))}
-      </div>
-      {activePack && <SiosMediaPlayer pack={activePack} onClose={() => setActivePack(null)} />}
+          )}
+
+          {(initialSection === 'all' || initialSection === 'materials') && (
+          <div className="rounded-2xl border border-[#e5eeec] bg-white p-5 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="text-[10px] font-bold tracking-wider text-[#0B7A75] uppercase">
+                  CONTENT LIBRARY · {current.name}
+                </span>
+                <h2 className="font-[Manrope] text-base font-extrabold text-[#173f4a]">
+                  Study Materials ({filteredMaterials.length})
+                </h2>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search size={13} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
+                  <input
+                    value={q}
+                    onChange={(e) => {
+                      setQ(e.target.value)
+                      setMatPage(1)
+                    }}
+                    placeholder="Search title or code…"
+                    className="h-9 rounded-lg border border-slate-200 bg-white pr-3 pl-8 text-xs outline-none focus:border-[#0B7A75]"
+                  />
+                </div>
+                <div className="w-36">
+                  <SelectDropdown
+                    size="sm"
+                    value={langFilter}
+                    placeholder="All Languages"
+                    options={[
+                      { value: '', label: 'All Languages' },
+                      { value: 'en', label: 'English' },
+                      { value: 'or', label: 'Odia' },
+                      { value: 'hi', label: 'Hindi' },
+                    ]}
+                    onChange={(v) => {
+                      setLangFilter(v)
+                      setMatPage(1)
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {filteredMaterials.length === 0 ? (
+              <EmptyState
+                title="No Study Materials Found"
+                description={`No PDFs, videos, or notes match your filters for ${current.name}.`}
+              />
+            ) : (
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+                        <th className="px-3 py-2.5">Code</th>
+                        <th className="px-3 py-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSortBy('title')
+                              setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
+                            }}
+                            className="inline-flex items-center gap-1 hover:text-slate-900"
+                          >
+                            Material Title {sortBy === 'title' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                          </button>
+                        </th>
+                        <th className="px-3 py-2.5">Type &amp; Language</th>
+                        <th className="px-3 py-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSortBy('createdAt')
+                              setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
+                            }}
+                            className="inline-flex items-center gap-1 hover:text-slate-900"
+                          >
+                            Added {sortBy === 'createdAt' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                          </button>
+                        </th>
+                        <th className="px-3 py-2.5 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {pagedMaterials.map((mat) => (
+                        <tr key={mat.id} className="hover:bg-slate-50/70">
+                          <td className="whitespace-nowrap px-3 py-2.5">
+                            <span className="rounded bg-[#eef8f6] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0B7A75]">
+                              {mat.code}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <div className="flex items-center gap-2 font-semibold text-slate-900">
+                              <FileText size={14} className="shrink-0 text-[#0B7A75]" />
+                              <span>{mat.title}</span>
+                            </div>
+                            {mat.description && <div className="mt-0.5 text-[11px] text-slate-500">{mat.description}</div>}
+                          </td>
+                          <td className="px-3 py-2.5 text-slate-600">
+                            {mat.contentType?.name ?? 'Material'} · {mat.language.toUpperCase()}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2.5 text-slate-500">
+                            {new Date(mat.createdAt).toLocaleDateString()}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => void openMaterialPreview(mat)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                              >
+                                <Eye size={12} /> Preview
+                              </button>
+                              <a
+                                href={`/api/content-library/${mat.id}/file?download=1`}
+                                download={mat.fileName}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#0B7A75] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#096460]"
+                              >
+                                <Download size={12} /> Download
+                              </a>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="border-t border-slate-100 pt-3">
+                  <Pagination
+                    page={matPage}
+                    pageSize={matPageSize}
+                    total={filteredMaterials.length}
+                    pageSizeOptions={[6, 12, 24]}
+                    onPageChange={setMatPage}
+                    onPageSizeChange={(n) => {
+                      setMatPageSize(n)
+                      setMatPage(1)
+                    }}
+                  />
+                </div>
+              </>
+            )}
+          </div>
+          )}
+        </>
+      )}
+
+      {/* Material Preview Modal */}
+      {previewData &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 p-4 backdrop-blur-xs">
+            <div className="flex h-[82vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">{previewData.title}</h3>
+                  <p className="text-[11px] text-slate-500">{previewData.fileName}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={previewData.url}
+                    download={previewData.fileName}
+                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Download
+                  </a>
+                  <button
+                    type="button"
+                    onClick={closePreview}
+                    className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              </div>
+              <div className="flex-1 overflow-auto bg-slate-100 p-4">
+                {previewData.mimeType.startsWith('image/') ? (
+                  <img src={previewData.url} alt={previewData.title} className="mx-auto max-h-full rounded-lg object-contain" />
+                ) : previewData.mimeType.startsWith('video/') ? (
+                  <video src={previewData.url} controls className="mx-auto max-h-full w-full rounded-lg" />
+                ) : previewData.mimeType.startsWith('audio/') ? (
+                  <audio src={previewData.url} controls className="mx-auto mt-12 w-full max-w-md" />
+                ) : (
+                  <iframe src={previewData.url} title={previewData.title} className="h-full w-full rounded-lg border bg-white" />
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }
 
 export function StudentAssessmentsPage() {
-  const { ui, displayCopy } = useUiCopy()
-  const navigate = useNavigate()
-  const [tab, setTab] = useState<'Pending' | 'In Progress' | 'Completed'>('Pending')
+  const notify = useAppStore((s) => s.notify)
+  const [tab, setTab] = useState<'ALL' | 'PENDING' | 'COMPLETED'>('ALL')
+  const [subjects, setSubjects] = useState<StudentWorkspaceSubject[]>([])
+  const [q, setQ] = useState('')
+  const [subjectFilter, setSubjectFilter] = useState('')
+  const [sortBy, setSortBy] = useState<'title' | 'dueDate' | 'createdAt'>('createdAt')
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
 
-  const items = {
-    Pending: [
-      { title: 'Science - Solar System', meta: 'Science · 5 Qs · Due 30 Oct', route: '/app/student/learning-board?chapter=earths-movement' },
-      { title: "Oral Reading Fluency: Earth's Movement", meta: 'FLN Reading · Read-Aloud', route: '/app/student/oral-reading-orf' },
-    ],
-    'In Progress': [
-      { title: "MST of Earth's movement", meta: 'Science · 0/10 answered', route: '/app/student/learning-board?chapter=earths-movement' },
-    ],
-    Completed: [
-      { title: 'Equivalent Fractions Check', meta: 'Mathematics · Score: 8/10 (80%)', route: '/app/student/learning-board?chapter=fractions' },
-    ],
+  const [quizzes, setQuizzes] = useState<StudentQuizSummary[]>([])
+  const [total, setTotal] = useState(0)
+  const [loading, setLoading] = useState(true)
+
+  // Quiz Runner Modal
+  const [activeQuiz, setActiveQuiz] = useState<StudentQuizDetail | null>(null)
+  const [answers, setAnswers] = useState<number[]>([])
+  const [submittingQuiz, setSubmittingQuiz] = useState(false)
+  const [quizResult, setQuizResult] = useState<{
+    attempt: { score: number; totalMarks: number; percentage: number; passed: boolean }
+    breakdown: Array<{ questionId: string; selectedIndex: number; correctIndex: number; isCorrect: boolean; explanation: string | null }>
+  } | null>(null)
+
+  useEffect(() => {
+    fetchStudentWorkspaceApi()
+      .then((res) => setSubjects(res.subjects))
+      .catch(() => {})
+  }, [])
+
+  const loadQuizzes = useCallback(async () => {
+    setLoading(true)
+    try {
+      const res = await fetchStudentQuizzesApi({
+        q: q.trim() || undefined,
+        subjectId: subjectFilter || undefined,
+        status: tab,
+        sortBy,
+        sortDir,
+        page,
+        pageSize,
+      })
+      setQuizzes(res.items)
+      setTotal(res.total)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to load quizzes')
+    } finally {
+      setLoading(false)
+    }
+  }, [q, subjectFilter, tab, sortBy, sortDir, page, pageSize, notify])
+
+  useEffect(() => {
+    void loadQuizzes()
+  }, [loadQuizzes])
+
+  const openQuizRunner = async (quizId: string) => {
+    try {
+      const res = await fetchStudentQuizDetailApi(quizId)
+      setActiveQuiz(res.item)
+      setAnswers(new Array(res.item.questions.length).fill(-1))
+      setQuizResult(null)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to open quiz')
+    }
+  }
+
+  const handleSubmitQuiz = async () => {
+    if (!activeQuiz) return
+    setSubmittingQuiz(true)
+    try {
+      const res = await submitStudentQuizAttemptApi(activeQuiz.id, answers)
+      setQuizResult(res)
+      notify(`Quiz submitted: ${res.attempt.score}/${res.attempt.totalMarks} (${res.attempt.percentage}%)`)
+      await loadQuizzes()
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to submit quiz')
+    } finally {
+      setSubmittingQuiz(false)
+    }
   }
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5eeec] bg-white p-4 shadow-xs">
-        <div>
-          <span className="text-[10px] font-bold tracking-wider text-[#087ea4] uppercase">{ui('ui.student-assessments')}</span>
-          <h1 className="font-[Manrope] text-lg font-extrabold text-[#173f4a]">{ui('ui.assessments-results')}</h1>
-        </div>
-        <div className="flex gap-1 rounded-xl border border-[#e5eeec] bg-[#f8fbfa] p-1">
-          {(['Pending', 'In Progress', 'Completed'] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTab(t)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
-                tab === t ? 'bg-[#087ea4] text-white' : 'text-[#5b7477]'
-              }`}
-            >
-              {displayCopy(t)}
-            </button>
-          ))}
-        </div>
-      </div>
+      <div className="rounded-2xl border border-[#e5eeec] bg-white shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+          <div>
+            <span className="text-[10px] font-bold tracking-wider text-[#0B7A75] uppercase">STUDENT QUIZZES &amp; ASSESSMENTS</span>
+            <h1 className="font-[Manrope] text-lg font-extrabold text-[#173f4a]">Assessments &amp; Results ({total})</h1>
+          </div>
 
-      <div className="space-y-2.5">
-        {items[tab].map((a) => (
-          <div key={a.title} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5eeec] bg-white p-4 shadow-xs">
-            <div>
-              <h3 className="font-[Manrope] text-sm font-extrabold text-[#173f4a]">{displayCopy(a.title)}</h3>
-              <p className="text-xs text-[#6f8689]">{displayCopy(a.meta)}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+              {(['ALL', 'PENDING', 'COMPLETED'] as const).map((tKey) => (
+                <button
+                  key={tKey}
+                  type="button"
+                  onClick={() => {
+                    setTab(tKey)
+                    setPage(1)
+                  }}
+                  className={`rounded-lg px-3 py-1 text-xs font-bold transition ${
+                    tab === tKey ? 'bg-[#0B7A75] text-white' : 'text-slate-600 hover:bg-white'
+                  }`}
+                >
+                  {tKey === 'ALL' ? 'All' : tKey === 'PENDING' ? 'Pending' : 'Completed'}
+                </button>
+              ))}
             </div>
             <button
               type="button"
-              onClick={() => navigate(a.route)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#087ea4] px-3.5 py-2 text-xs font-bold text-white"
+              onClick={() => void loadQuizzes()}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              title="Refresh"
             >
-              {tab === 'Completed' ? ui('ui.view-results') : tab === 'In Progress' ? ui('ui.resume-assessment') : ui('ui.start-assessment')}
-              <ArrowRight size={13} />
+              <RefreshCw size={13} />
             </button>
           </div>
-        ))}
+        </div>
+
+        <div className="grid grid-cols-1 gap-2.5 border-b border-slate-100 bg-slate-50/50 px-4 py-3 sm:grid-cols-3">
+          <div className="relative sm:col-span-2">
+            <Search size={13} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
+            <input
+              value={q}
+              onChange={(e) => {
+                setQ(e.target.value)
+                setPage(1)
+              }}
+              placeholder="Search quiz title or code…"
+              className="h-9 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-8 text-xs outline-none focus:border-[#0B7A75]"
+            />
+          </div>
+          <SelectDropdown
+            size="sm"
+            value={subjectFilter}
+            placeholder="All Enrolled Subjects"
+            options={[
+              { value: '', label: 'All Enrolled Subjects' },
+              ...subjects.map((s) => ({ value: s.id, label: `${s.name} (${s.code})` })),
+            ]}
+            onChange={(v) => {
+              setSubjectFilter(v)
+              setPage(1)
+            }}
+          />
+        </div>
+
+        <div className="p-4">
+          {loading ? (
+            <div className="py-12 text-center text-xs text-slate-500">Loading quizzes…</div>
+          ) : quizzes.length === 0 ? (
+            <EmptyState
+              title="No Quizzes Found"
+              description="Published quizzes for your enrolled subjects will appear here."
+            />
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+                      <th className="px-3 py-2.5">Code</th>
+                      <th className="px-3 py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSortBy('title')
+                            setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
+                          }}
+                          className="hover:text-slate-900"
+                        >
+                          Quiz Title {sortBy === 'title' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                        </button>
+                      </th>
+                      <th className="px-3 py-2.5">Subject</th>
+                      <th className="px-3 py-2.5">Questions / Time</th>
+                      <th className="px-3 py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSortBy('dueDate')
+                            setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
+                          }}
+                          className="hover:text-slate-900"
+                        >
+                          Due Date {sortBy === 'dueDate' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                        </button>
+                      </th>
+                      <th className="px-3 py-2.5">Result</th>
+                      <th className="px-3 py-2.5 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {quizzes.map((qz) => (
+                      <tr key={qz.id} className="hover:bg-slate-50/70">
+                        <td className="whitespace-nowrap px-3 py-2.5">
+                          <span className="rounded bg-[#eef8f6] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0B7A75]">
+                            {qz.code}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="font-semibold text-slate-900">{qz.title}</div>
+                          {qz.chapter?.title && <div className="text-[11px] text-slate-500">{qz.chapter.title}</div>}
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-700">{qz.subject.name}</td>
+                        <td className="px-3 py-2.5 text-slate-600">
+                          {qz.questionsCount} Qs ({qz.totalMarks} Marks) · {qz.durationMins} min
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-slate-500">
+                          {qz.dueDate ? new Date(qz.dueDate).toLocaleDateString() : 'No deadline'}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          {qz.latestAttempt ? (
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                qz.latestAttempt.passed
+                                  ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                                  : 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'
+                              }`}
+                            >
+                              {qz.latestAttempt.score}/{qz.latestAttempt.totalMarks} ({qz.latestAttempt.percentage}%)
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                              Not Attempted
+                            </span>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => void openQuizRunner(qz.id)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#0B7A75] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#096460]"
+                          >
+                            {qz.completed ? 'Retake Quiz' : 'Start Quiz'} <ArrowRight size={12} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="mt-4 border-t border-slate-100 pt-3">
+                <Pagination
+                  page={page}
+                  pageSize={pageSize}
+                  total={total}
+                  onPageChange={setPage}
+                  onPageSizeChange={(n) => {
+                    setPageSize(n)
+                    setPage(1)
+                  }}
+                />
+              </div>
+            </>
+          )}
+        </div>
       </div>
 
-      <SiosAutoGradedPractice />
+      {/* Interactive Quiz Runner Modal */}
+      {activeQuiz &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+            <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">{activeQuiz.title}</h3>
+                  <p className="text-[11px] text-slate-500">
+                    {activeQuiz.subject.name} · {activeQuiz.questions.length} Questions · Pass: {activeQuiz.passingPercent}%
+                  </p>
+                </div>
+                <button type="button" onClick={() => setActiveQuiz(null)} className="rounded p-1 text-slate-400 hover:bg-slate-100">
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="space-y-4 overflow-y-auto p-5 text-xs">
+                {quizResult && (
+                  <div
+                    className={`rounded-xl border p-4 ${
+                      quizResult.attempt.passed
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                        : 'border-amber-200 bg-amber-50 text-amber-900'
+                    }`}
+                  >
+                    <div className="text-sm font-bold">
+                      Score: {quizResult.attempt.score} / {quizResult.attempt.totalMarks} ({quizResult.attempt.percentage}%) —{' '}
+                      {quizResult.attempt.passed ? 'Passed' : 'Needs Review'}
+                    </div>
+                  </div>
+                )}
+
+                {activeQuiz.questions.map((qItem, idx) => {
+                  const br = quizResult?.breakdown.find((b) => b.questionId === qItem.id)
+                  return (
+                    <div key={qItem.id} className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-slate-900">
+                          {idx + 1}. {qItem.prompt}
+                        </span>
+                        <span className="text-[10px] font-semibold text-slate-500">{qItem.marks} mark(s)</span>
+                      </div>
+                      <div className="space-y-1.5">
+                        {qItem.options.map((opt, optIdx) => {
+                          const selected = answers[idx] === optIdx
+                          const isCorrectOpt = br?.correctIndex === optIdx
+                          const isWrongSelected = br && selected && !br.isCorrect
+                          return (
+                            <label
+                              key={optIdx}
+                              className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 transition ${
+                                isCorrectOpt
+                                  ? 'border-emerald-400 bg-emerald-50 font-semibold text-emerald-900'
+                                  : isWrongSelected
+                                    ? 'border-rose-300 bg-rose-50 text-rose-800'
+                                    : selected
+                                      ? 'border-[#0B7A75] bg-[#eef8f6] font-semibold text-[#0B7A75]'
+                                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name={`q-${qItem.id}`}
+                                disabled={Boolean(quizResult)}
+                                checked={selected}
+                                onChange={() => setAnswers((prev) => prev.map((a, i) => (i === idx ? optIdx : a)))}
+                              />
+                              <span>{opt}</span>
+                            </label>
+                          )
+                        })}
+                      </div>
+                      {br?.explanation && <p className="text-[11px] text-slate-600">Explanation: {br.explanation}</p>}
+                    </div>
+                  )
+                })}
+              </div>
+
+              <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
+                <button
+                  type="button"
+                  onClick={() => setActiveQuiz(null)}
+                  className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600"
+                >
+                  Close
+                </button>
+                {!quizResult && (
+                  <button
+                    type="button"
+                    disabled={submittingQuiz}
+                    onClick={() => void handleSubmitQuiz()}
+                    className="rounded-lg bg-[#0B7A75] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096460] disabled:opacity-60"
+                  >
+                    {submittingQuiz ? 'Submitting…' : 'Submit Quiz'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }
 
 export function StudentHomeworkPage() {
-  const { ui, displayCopy } = useUiCopy()
   const notify = useAppStore((s) => s.notify)
-  const [submitted, setSubmitted] = useState<Record<string, boolean>>({})
+  const [tab, setTab] = useState<'ALL' | 'PENDING' | 'SUBMITTED' | 'EVALUATED'>('ALL')
+  const [subjects, setSubjects] = useState<StudentWorkspaceSubject[]>([])
+  const [q, setQ] = useState('')
+  const [subjectFilter, setSubjectFilter] = useState('')
+  const [sortBy, setSortBy] = useState<'title' | 'dueDate' | 'createdAt'>('createdAt')
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
 
-  const list = [
-    { id: 'hw-1', title: "Draw & label Earth's Day/Night diagram", subject: 'Science', due: 'Tomorrow', status: 'Assigned' },
-    { id: 'hw-2', title: 'Read aloud 1-minute FLN passage', subject: 'English', due: 'Fri, Dec 4', status: 'Assigned' },
-    { id: 'hw-3', title: 'Fractions worksheet (5 problems)', subject: 'Mathematics', due: 'Completed', status: 'Evaluated · 9/10' },
-  ]
+  const [list, setList] = useState<StudentHomeworkItem[]>([])
+  const [total, setTotal] = useState(0)
+  const [loading, setLoading] = useState(true)
+
+  // Submit / View Modal
+  const [activeHw, setActiveHw] = useState<StudentHomeworkItem | null>(null)
+  const [responseText, setResponseText] = useState('')
+  const [attachmentName, setAttachmentName] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    fetchStudentWorkspaceApi()
+      .then((res) => setSubjects(res.subjects))
+      .catch(() => {})
+  }, [])
+
+  const loadAssignments = useCallback(async () => {
+    setLoading(true)
+    try {
+      const res = await fetchStudentAssignmentsApi({
+        q: q.trim() || undefined,
+        subjectId: subjectFilter || undefined,
+        status: tab,
+        sortBy,
+        sortDir,
+        page,
+        pageSize,
+      })
+      setList(res.items)
+      setTotal(res.total)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to load homework')
+    } finally {
+      setLoading(false)
+    }
+  }, [q, subjectFilter, tab, sortBy, sortDir, page, pageSize, notify])
+
+  useEffect(() => {
+    void loadAssignments()
+  }, [loadAssignments])
+
+  const openHwModal = (hw: StudentHomeworkItem) => {
+    setActiveHw(hw)
+    setResponseText(hw.submission?.responseText ?? '')
+    setAttachmentName(hw.submission?.attachmentName ?? '')
+  }
+
+  const handleSubmitHw = async () => {
+    if (!activeHw) return
+    if (responseText.trim().length < 3) {
+      notify('Please write your answer or submission notes.')
+      return
+    }
+    setSubmitting(true)
+    try {
+      await submitStudentAssignmentApi(activeHw.id, {
+        responseText: responseText.trim(),
+        attachmentName: attachmentName.trim() || undefined,
+      })
+      notify(`Submitted "${activeHw.title}"`)
+      setActiveHw(null)
+      await loadAssignments()
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Submission failed')
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl border border-[#e5eeec] bg-white p-4 shadow-xs">
-        <span className="text-[10px] font-bold tracking-wider text-[#087ea4] uppercase">{ui('ui.student-homework')}</span>
-        <h1 className="font-[Manrope] text-lg font-extrabold text-[#173f4a]">{ui('ui.assigned-homework')}</h1>
-      </div>
+      <div className="rounded-2xl border border-[#e5eeec] bg-white shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+          <div>
+            <span className="text-[10px] font-bold tracking-wider text-[#0B7A75] uppercase">STUDENT HOMEWORK &amp; ASSIGNMENTS</span>
+            <h1 className="font-[Manrope] text-lg font-extrabold text-[#173f4a]">Assigned Homework ({total})</h1>
+          </div>
 
-      <div className="space-y-2.5">
-        {list.map((hw) => {
-          const isDone = submitted[hw.id] || hw.status.startsWith('Evaluated')
-          return (
-            <div key={hw.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5eeec] bg-white p-4 shadow-xs">
-              <div>
-                <div className="text-[10px] font-bold text-[#087ea4] uppercase">{displayCopy(hw.subject)}</div>
-                <h3 className="font-[Manrope] text-sm font-extrabold text-[#173f4a]">{displayCopy(hw.title)}</h3>
-                <p className="text-xs text-[#6f8689]">
-                  <Clock size={11} className="mr-1 inline" />
-                  {displayCopy(hw.due)} · {submitted[hw.id] ? ui('ui.submitted') : displayCopy(hw.status)}
-                </p>
-              </div>
-              {isDone ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#eaf7ef] px-3 py-1 text-xs font-bold text-[#1f8a65]">
-                  <CheckCircle2 size={13} /> {submitted[hw.id] ? ui('ui.submitted') : displayCopy(hw.status)}
-                </span>
-              ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+              {(['ALL', 'PENDING', 'SUBMITTED', 'EVALUATED'] as const).map((tKey) => (
                 <button
+                  key={tKey}
                   type="button"
                   onClick={() => {
-                    setSubmitted((prev) => ({ ...prev, [hw.id]: true }))
-                    notify(ui('ui.submitted-value1', { value1: displayCopy(hw.title) }))
+                    setTab(tKey)
+                    setPage(1)
                   }}
-                  className="rounded-xl bg-[#087ea4] px-3.5 py-2 text-xs font-bold text-white"
+                  className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                    tab === tKey ? 'bg-[#0B7A75] text-white' : 'text-slate-600 hover:bg-white'
+                  }`}
                 >
-                  {ui('ui.mark-submit')}
+                  {tKey === 'ALL' ? 'All' : tKey === 'PENDING' ? 'Pending' : tKey === 'SUBMITTED' ? 'Submitted' : 'Evaluated'}
                 </button>
-              )}
+              ))}
             </div>
-          )
-        })}
+            <button
+              type="button"
+              onClick={() => void loadAssignments()}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              title="Refresh"
+            >
+              <RefreshCw size={13} />
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2.5 border-b border-slate-100 bg-slate-50/50 px-4 py-3 sm:grid-cols-3">
+          <div className="relative sm:col-span-2">
+            <Search size={13} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
+            <input
+              value={q}
+              onChange={(e) => {
+                setQ(e.target.value)
+                setPage(1)
+              }}
+              placeholder="Search homework title or code…"
+              className="h-9 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-8 text-xs outline-none focus:border-[#0B7A75]"
+            />
+          </div>
+          <SelectDropdown
+            size="sm"
+            value={subjectFilter}
+            placeholder="All Enrolled Subjects"
+            options={[
+              { value: '', label: 'All Enrolled Subjects' },
+              ...subjects.map((s) => ({ value: s.id, label: `${s.name} (${s.code})` })),
+            ]}
+            onChange={(v) => {
+              setSubjectFilter(v)
+              setPage(1)
+            }}
+          />
+        </div>
+
+        <div className="p-4">
+          {loading ? (
+            <div className="py-12 text-center text-xs text-slate-500">Loading homework assignments…</div>
+          ) : list.length === 0 ? (
+            <EmptyState
+              title="No Homework Assignments Found"
+              description="Assignments published for your enrolled subjects will appear here."
+            />
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+                      <th className="px-3 py-2.5">Code</th>
+                      <th className="px-3 py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSortBy('title')
+                            setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
+                          }}
+                          className="hover:text-slate-900"
+                        >
+                          Assignment Title {sortBy === 'title' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                        </button>
+                      </th>
+                      <th className="px-3 py-2.5">Subject</th>
+                      <th className="px-3 py-2.5">Max Marks</th>
+                      <th className="px-3 py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSortBy('dueDate')
+                            setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
+                          }}
+                          className="hover:text-slate-900"
+                        >
+                          Due Date {sortBy === 'dueDate' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                        </button>
+                      </th>
+                      <th className="px-3 py-2.5">Status</th>
+                      <th className="px-3 py-2.5 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {list.map((hw) => (
+                      <tr key={hw.id} className="hover:bg-slate-50/70">
+                        <td className="whitespace-nowrap px-3 py-2.5">
+                          <span className="rounded bg-[#eef8f6] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0B7A75]">
+                            {hw.code}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="font-semibold text-slate-900">{hw.title}</div>
+                          {hw.chapter?.title && <div className="text-[11px] text-slate-500">{hw.chapter.title}</div>}
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-700">{hw.subject.name}</td>
+                        <td className="px-3 py-2.5 text-slate-600">{hw.maxMarks} Marks</td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-slate-500">
+                          {hw.dueDate ? new Date(hw.dueDate).toLocaleDateString() : 'No deadline'}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          {hw.submissionStatus === 'EVALUATED' ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                              <CheckCircle2 size={11} /> {hw.submission?.marksAwarded ?? 0}/{hw.maxMarks}
+                            </span>
+                          ) : hw.submissionStatus === 'SUBMITTED' ? (
+                            <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 ring-1 ring-sky-200">
+                              Submitted
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-amber-200">
+                              Pending
+                            </span>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => openHwModal(hw)}
+                            className="rounded-lg bg-[#0B7A75] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#096460]"
+                          >
+                            {hw.submissionStatus === 'PENDING' ? 'Submit Work' : 'View / Update'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="mt-4 border-t border-slate-100 pt-3">
+                <Pagination
+                  page={page}
+                  pageSize={pageSize}
+                  total={total}
+                  onPageChange={setPage}
+                  onPageSizeChange={(n) => {
+                    setPageSize(n)
+                    setPage(1)
+                  }}
+                />
+              </div>
+            </>
+          )}
+        </div>
       </div>
+
+      {/* Submit / View Homework Modal */}
+      {activeHw &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">{activeHw.title}</h3>
+                  <p className="text-[11px] text-slate-500">
+                    {activeHw.subject.name} · Max Marks: {activeHw.maxMarks}
+                  </p>
+                </div>
+                <button type="button" onClick={() => setActiveHw(null)} className="rounded p-1 text-slate-400 hover:bg-slate-100">
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="space-y-3 p-5 text-xs">
+                {activeHw.instructions && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-slate-700">
+                    <div className="mb-1 text-[10px] font-bold text-slate-500 uppercase">Instructions</div>
+                    {activeHw.instructions}
+                  </div>
+                )}
+
+                {activeHw.submission?.status === 'EVALUATED' && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-900">
+                    <div className="font-bold">
+                      Evaluated: {activeHw.submission.marksAwarded}/{activeHw.maxMarks} Marks
+                    </div>
+                    {activeHw.submission.feedback && <div className="mt-1">Feedback: {activeHw.submission.feedback}</div>}
+                  </div>
+                )}
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Your Answer / Submission Notes *</label>
+                  <textarea
+                    rows={4}
+                    disabled={activeHw.submission?.status === 'EVALUATED'}
+                    value={responseText}
+                    onChange={(e) => setResponseText(e.target.value)}
+                    placeholder="Write your homework solution or summary here…"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-[#0B7A75]"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Attachment Reference (Optional)</label>
+                  <input
+                    disabled={activeHw.submission?.status === 'EVALUATED'}
+                    value={attachmentName}
+                    onChange={(e) => setAttachmentName(e.target.value)}
+                    placeholder="e.g., science_ch1_notebook.pdf"
+                    className="h-9 w-full rounded-lg border border-slate-200 px-3 outline-none focus:border-[#0B7A75]"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
+                <button
+                  type="button"
+                  onClick={() => setActiveHw(null)}
+                  className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600"
+                >
+                  Close
+                </button>
+                {activeHw.submission?.status !== 'EVALUATED' && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void handleSubmitHw()}
+                    className="rounded-lg bg-[#0B7A75] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096460] disabled:opacity-60"
+                  >
+                    {submitting ? 'Submitting…' : 'Submit Assignment'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }
 
 export function StudentMyProgressPage() {
-  const { ui, displayCopy } = useUiCopy()
   const navigate = useNavigate()
-  const [tab, setTab] = useState<'Overview' | 'Subjects' | 'Knowledge Map' | 'Reading' | 'Improvement Areas' | 'Achievements'>('Overview')
+  const notify = useAppStore((s) => s.notify)
+  const [tab, setTab] = useState<'Overview' | 'Subjects' | 'Reading' | 'Focus Areas'>('Overview')
+  const [progress, setProgress] = useState<StudentProgressResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  const loadProgress = useCallback(async () => {
+    setLoading(true)
+    try {
+      const res = await fetchStudentProgressApi()
+      setProgress(res)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to load progress')
+    } finally {
+      setLoading(false)
+    }
+  }, [notify])
+
+  useEffect(() => {
+    void loadProgress()
+  }, [loadProgress])
+
+  const summary = progress?.summary
+  const subjList = progress?.subjects ?? []
+  const focusSubjects = subjList.filter(
+    (s) => (s.quizzesTotal > 0 && s.avgQuizPercent < 60) || s.assignmentsSubmitted < s.assignmentsTotal,
+  )
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl border border-[#e5eeec] bg-white p-4 shadow-xs">
-        <span className="text-[10px] font-bold tracking-wider text-[#087ea4] uppercase">{ui('ui.my-progress-evidence-based')}</span>
-        <h1 className="font-[Manrope] text-lg font-extrabold text-[#173f4a]">{ui('ui.learning-progress-milestones')}</h1>
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {(['Overview', 'Subjects', 'Knowledge Map', 'Reading', 'Improvement Areas', 'Achievements'] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTab(t)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
-                tab === t ? 'bg-[#087ea4] text-white' : 'border border-[#e5eeec] bg-[#f8fbfa] text-[#5b7477]'
-              }`}
-            >
-              {displayCopy(t)}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {tab === 'Overview' && (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <div className="rounded-2xl border border-[#e5eeec] bg-white p-4">
-            <div className="text-[10px] font-bold text-[#758d90] uppercase">{ui('ui.verified-mastery')}</div>
-            <div className="mt-1 font-[Manrope] text-2xl font-extrabold text-[#087ea4]">74%</div>
-            <p className="mt-1 text-xs text-[#6f8689]">{ui('ui.based-on-completed-quizzes-assessments')}</p>
-          </div>
-          <div className="rounded-2xl border border-[#e5eeec] bg-white p-4">
-            <div className="text-[10px] font-bold text-[#758d90] uppercase">{ui('ui.oral-reading-wcpm')}</div>
-            <div className="mt-1 font-[Manrope] text-2xl font-extrabold text-[#1f8a65]">{ui('ui.64-wcpm')}</div>
-            <p className="mt-1 text-xs text-[#6f8689]">{ui('ui.developing-fluent-benchmark')}</p>
-          </div>
-          <div className="rounded-2xl border border-[#e5eeec] bg-white p-4">
-            <div className="text-[10px] font-bold text-[#758d90] uppercase">{ui('ui.completed-topics')}</div>
-            <div className="mt-1 font-[Manrope] text-2xl font-extrabold text-[#173f4a]">7 / 12</div>
-            <p className="mt-1 text-xs text-[#6f8689]">{ui('ui.across-science-maths-english')}</p>
-          </div>
-        </div>
-      )}
-
-      {tab === 'Subjects' && (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          {[
-            { name: 'Mathematics', score: '84%', chapter: 'Fractions & Decimals' },
-            { name: 'Science', score: '67%', chapter: "Earth's movement" },
-            { name: 'English FLN', score: '88%', chapter: 'Oral Reading Fluency' },
-          ].map((s) => (
-            <div key={s.name} className="rounded-2xl border border-[#e5eeec] bg-white p-4">
-              <div className="text-xs font-bold text-[#087ea4]">{displayCopy(s.name)}</div>
-              <div className="mt-1 font-[Manrope] text-2xl font-extrabold text-[#173f4a]">{displayCopy(s.score)}</div>
-              <div className="text-xs text-[#6f8689]">{ui('ui.active-2')}{' '} {displayCopy(s.chapter)}</div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {tab === 'Knowledge Map' && (
-        <div className="rounded-2xl border border-[#e5eeec] bg-white p-5">
-          <h3 className="font-[Manrope] text-sm font-bold text-[#173f4a]">{ui('ui.competency-map')}</h3>
-          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-            {[
-              { c: 'Sun, Earth & Moon', s: 'Mastered' },
-              { c: "Earth's Axis & Rotation", s: 'In Progress' },
-              { c: 'Equivalent Fractions', s: 'Mastered' },
-            ].map((item) => (
-              <div key={item.c} className="rounded-xl border border-[#dcebe6] bg-[#f7fbfa] p-3">
-                <div className="text-xs font-bold text-[#173f4a]">{displayCopy(item.c)}</div>
-                <div className="mt-1 text-[11px] font-semibold text-[#087ea4]">{displayCopy(item.s)}</div>
-              </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5eeec] bg-white p-4 shadow-xs">
+        <div>
+          <span className="text-[10px] font-bold tracking-wider text-[#0B7A75] uppercase">
+            MY PROGRESS · LIVE PERFORMANCE
+          </span>
+          <h1 className="font-[Manrope] text-lg font-extrabold text-[#173f4a]">Learning Progress &amp; Milestones</h1>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {(['Overview', 'Subjects', 'Reading', 'Focus Areas'] as const).map((tKey) => (
+              <button
+                key={tKey}
+                type="button"
+                onClick={() => setTab(tKey)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                  tab === tKey ? 'bg-[#0B7A75] text-white' : 'border border-[#e5eeec] bg-[#f8fbfa] text-[#5b7477]'
+                }`}
+              >
+                {tKey}
+              </button>
             ))}
           </div>
-        </div>
-      )}
-
-      {tab === 'Reading' && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5eeec] bg-white p-5">
-          <div>
-            <h3 className="font-[Manrope] text-sm font-bold text-[#173f4a]">{ui('ui.oral-reading-fluency-orf-2')}</h3>
-            <p className="text-xs text-[#6f8689]">{ui('ui.latest-score-64-wcpm-89-word-accuracy-developing-band')}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate('/app/student/oral-reading-orf')}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#087ea4] px-3.5 py-2 text-xs font-bold text-white"
-          >
-            <Mic size={13} /> {' '}{ui('ui.practice-read-aloud')}
-          </button>
-        </div>
-      )}
-
-      {tab === 'Improvement Areas' && (
-        <div className="rounded-2xl border border-[#e5eeec] bg-white p-5">
-          <div className="flex items-center gap-2 text-xs font-bold text-[#c25e1a]">
-            <Sparkles size={14} /> {' '}{ui('ui.recommended-focus-areas')}
-          </div>
-          <ul className="mt-2 space-y-2 text-xs text-[#436467]">
-            <li>• <b>{ui('ui.earths-axis-rotation')}</b> {' '}{ui('ui.review-day-night-simulation-before-attempting-mst-quiz')}</li>
-            <li>• <b>{ui('ui.verb-endings-in-oral-reading')}</b> {' '}{ui('ui.practice-plurals-and-past-tense-suffixes-in-fln-passages')}</li>
-          </ul>
-        </div>
-      )}
-
-      {tab === 'Achievements' && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {[
-            { title: '7-Day Learning Streak', desc: 'Consistent daily practice across Science & Maths' },
-            { title: 'Fraction Explorer', desc: 'Scored 80%+ on Equivalent Fractions assessment' },
-          ].map((b) => (
-            <div key={b.title} className="flex items-center gap-3 rounded-2xl border border-[#e5eeec] bg-white p-4">
-              <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#eaf7f2] text-[#087ea4]">
-                <Award size={18} />
-              </span>
-              <div>
-                <div className="text-xs font-bold text-[#173f4a]">{displayCopy(b.title)}</div>
-                <div className="text-[11px] text-[#6f8689]">{displayCopy(b.desc)}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-interface AssignmentItem {
-  id: string
-  subject: string
-  title: string
-  bloomLevel: string
-  hints: string[]
-  questions: { id: string; prompt: string; options: string[] }[]
-}
-
-function SiosAutoGradedPractice() {
-  const [assignment, setAssignment] = useState<AssignmentItem | null>(null)
-  const [hintStep, setHintStep] = useState(0)
-  const [answers, setAnswers] = useState<Record<number, number>>({})
-  const [result, setResult] = useState<{ scorePct: number; feedback: { id: string; correct: boolean; explanation: string }[] } | null>(null)
-
-  useEffect(() => {
-    void portalFetch<{ items: AssignmentItem[] }>('/assignments')
-      .then((res) => setAssignment(res.items[0] ?? null))
-      .catch(() => {})
-  }, [])
-
-  if (!assignment) return null
-
-  const submit = async () => {
-    const arr = assignment.questions.map((_, i) => answers[i] ?? 0)
-    const res = await portalFetch<{ scorePct: number; feedback: { id: string; correct: boolean; explanation: string }[] }>(
-      `/assignments/${assignment.id}/submit`,
-      { method: 'POST', body: JSON.stringify({ answers: arr }) },
-    )
-    setResult(res)
-  }
-
-  return (
-    <div className="space-y-3 rounded-2xl border border-[#e5eeec] bg-white p-5 shadow-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <span className="text-[10px] font-bold tracking-wider text-[#087ea4] uppercase">
-            Automated Grading & Scaffolding · {assignment.bloomLevel}
-          </span>
-          <h3 className="font-[Manrope] text-sm font-extrabold text-[#173f4a]">{assignment.title}</h3>
         </div>
         <button
           type="button"
-          onClick={() => setHintStep((h) => Math.min(assignment.hints.length, h + 1))}
-          className="inline-flex items-center gap-1 rounded-lg border border-[#dce8e5] bg-[#f8fbfa] px-2.5 py-1 text-[11px] font-bold text-[#087ea4]"
+          onClick={() => void loadProgress()}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+          title="Refresh Progress"
         >
-          <Lightbulb size={12} /> Show Hint ({hintStep}/{assignment.hints.length})
+          <RefreshCw size={13} />
         </button>
       </div>
 
-      {hintStep > 0 && (
-        <div className="rounded-xl border border-[#d6ede7] bg-[#f2faf8] p-3 text-xs text-[#1d5b5e]">
-          {assignment.hints.slice(0, hintStep).map((h, i) => (
-            <div key={i}>Hint {i + 1}: {h}</div>
-          ))}
+      {loading ? (
+        <div className="rounded-2xl border border-[#e5eeec] bg-white py-12 text-center text-xs text-slate-500">
+          Loading progress metrics…
         </div>
-      )}
-
-      <div className="space-y-3">
-        {assignment.questions.map((q, qi) => (
-          <div key={q.id} className="rounded-xl border border-[#e7eeec] p-3">
-            <div className="text-xs font-bold text-[#173f4a]">{q.prompt}</div>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {q.options.map((opt, oi) => (
-                <label key={opt} className="inline-flex items-center gap-1.5 rounded-lg border border-[#dce8e5] px-2.5 py-1 text-xs">
-                  <input
-                    type="radio"
-                    name={`asg-${q.id}`}
-                    checked={answers[qi] === oi}
-                    onChange={() => setAnswers({ ...answers, [qi]: oi })}
-                  />
-                  {opt}
-                </label>
-              ))}
+      ) : (
+        <>
+          {tab === 'Overview' && (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <div className="rounded-2xl border border-[#e5eeec] bg-white p-4">
+                <div className="text-[10px] font-bold text-[#758d90] uppercase">Quiz Average</div>
+                <div className="mt-1 font-[Manrope] text-2xl font-extrabold text-[#0B7A75]">
+                  {summary?.overallAvgQuiz ?? 0}%
+                </div>
+                <p className="mt-1 text-xs text-[#6f8689]">
+                  {summary?.completedQuizzes ?? 0} of {summary?.totalQuizzes ?? 0} quizzes attempted
+                </p>
+              </div>
+              <div className="rounded-2xl border border-[#e5eeec] bg-white p-4">
+                <div className="text-[10px] font-bold text-[#758d90] uppercase">Homework Submitted</div>
+                <div className="mt-1 font-[Manrope] text-2xl font-extrabold text-[#1f8a65]">
+                  {summary?.submittedAssignments ?? 0} / {summary?.totalAssignments ?? 0}
+                </div>
+                <p className="mt-1 text-xs text-[#6f8689]">Across your enrolled subjects</p>
+              </div>
+              <div className="rounded-2xl border border-[#e5eeec] bg-white p-4">
+                <div className="text-[10px] font-bold text-[#758d90] uppercase">Study Materials</div>
+                <div className="mt-1 font-[Manrope] text-2xl font-extrabold text-[#173f4a]">
+                  {summary?.totalMaterials ?? 0}
+                </div>
+                <p className="mt-1 text-xs text-[#6f8689]">Available across {subjList.length} enrolled subject(s)</p>
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
+          )}
 
-      <button
-        type="button"
-        onClick={() => void submit()}
-        className="rounded-xl bg-[#087ea4] px-4 py-2 text-xs font-bold text-white hover:bg-[#066b8c]"
-      >
-        Submit for Auto-Grading
-      </button>
+          {tab === 'Subjects' && (
+            subjList.length === 0 ? (
+              <div className="rounded-2xl border border-[#e5eeec] bg-white p-6">
+                <EmptyState
+                  title="No Enrolled Subjects Found"
+                  description="Subject-wise progress will appear once subjects are mapped to your profile."
+                />
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+                {subjList.map((s) => (
+                  <div key={s.subjectId} className="rounded-2xl border border-[#e5eeec] bg-white p-4 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-[#0B7A75]">{s.subjectName}</span>
+                      <span className="rounded bg-[#eef8f6] px-2 py-0.5 font-mono text-[10px] font-bold text-[#0B7A75]">
+                        {s.subjectCode}
+                      </span>
+                    </div>
+                    <div className="font-[Manrope] text-2xl font-extrabold text-[#173f4a]">{s.completionPercent}%</div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                      <div className="h-full rounded-full bg-[#0B7A75]" style={{ width: `${s.completionPercent}%` }} />
+                    </div>
+                    <div className="text-[11px] text-[#6f8689]">
+                      Quizzes: {s.quizzesCompleted}/{s.quizzesTotal} (Avg {s.avgQuizPercent}%) · Homework:{' '}
+                      {s.assignmentsSubmitted}/{s.assignmentsTotal} · Materials: {s.materialsCount}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
+          )}
 
-      {result && (
-        <div className="rounded-xl border border-[#cde8e1] bg-[#f4fbf8] p-3 text-xs">
-          <div className="font-bold text-[#0f7b55]">Auto-Graded Score: {result.scorePct}%</div>
-          <ul className="mt-1 space-y-1 text-[#31565a]">
-            {result.feedback.map((f) => (
-              <li key={f.id}>{f.correct ? '✓' : '✗'} {f.explanation}</li>
-            ))}
-          </ul>
-        </div>
+          {tab === 'Reading' && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5eeec] bg-white p-5">
+              <div>
+                <h3 className="font-[Manrope] text-sm font-bold text-[#173f4a]">Oral Reading Fluency (ORF)</h3>
+                <p className="text-xs text-[#6f8689]">
+                  Practice read-aloud passages and measure Words Correct Per Minute (WCPM).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/app/student/oral-reading-orf')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B7A75] px-3.5 py-2 text-xs font-bold text-white"
+              >
+                <Mic size={13} /> Practice Read-Aloud
+              </button>
+            </div>
+          )}
+
+          {tab === 'Focus Areas' && (
+            <div className="rounded-2xl border border-[#e5eeec] bg-white p-5">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#c25e1a]">
+                <Sparkles size={14} /> Recommended Focus Areas
+              </div>
+              {focusSubjects.length === 0 ? (
+                <p className="mt-2 text-xs text-slate-600">
+                  Great job! All your enrolled subjects are currently on track.
+                </p>
+              ) : (
+                <ul className="mt-2 space-y-2 text-xs text-[#436467]">
+                  {focusSubjects.map((s) => (
+                    <li key={s.subjectId}>
+                      • <b>{s.subjectName}</b>: {s.assignmentsTotal - s.assignmentsSubmitted} pending homework
+                      {s.quizzesTotal > 0 && s.avgQuizPercent < 60 ? ` · Quiz avg ${s.avgQuizPercent}%` : ''}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </>
       )}
     </div>
   )

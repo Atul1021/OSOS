@@ -493,21 +493,15 @@ export const DEFAULT_STUDENT_REGISTRATION_FIELDS: RegistrationFieldConfig[] = [
   },
 ]
 
-export function mergeRegistrationFields(saved: unknown): RegistrationFieldConfig[] {
-  if (!Array.isArray(saved)) return DEFAULT_STUDENT_REGISTRATION_FIELDS
-  const defaultKeys = new Set(DEFAULT_STUDENT_REGISTRATION_FIELDS.map((d) => d.key))
+export function mergeFormFields(defaults: RegistrationFieldConfig[], saved: unknown): RegistrationFieldConfig[] {
+  if (!Array.isArray(saved) || saved.length === 0) return defaults
   const savedMap = new Map<string, Partial<RegistrationFieldConfig>>()
-  const customFields: RegistrationFieldConfig[] = []
   for (const item of saved) {
     if (item && typeof item === 'object' && typeof (item as { key?: unknown }).key === 'string') {
-      const typed = item as RegistrationFieldConfig
-      savedMap.set(typed.key, typed)
-      if (typed.isCustom && !defaultKeys.has(typed.key)) {
-        customFields.push(typed)
-      }
+      savedMap.set((item as RegistrationFieldConfig).key, item as RegistrationFieldConfig)
     }
   }
-  const mergedDefaults = DEFAULT_STUDENT_REGISTRATION_FIELDS.map((def) => {
+  return defaults.map((def) => {
     const override = savedMap.get(def.key)
     if (!override) return def
     let mergedSubFields = def.subFields
@@ -524,7 +518,10 @@ export function mergeRegistrationFields(saved: unknown): RegistrationFieldConfig
       subFields: mergedSubFields,
     }
   })
-  return [...mergedDefaults, ...customFields]
+}
+
+export function mergeRegistrationFields(saved: unknown): RegistrationFieldConfig[] {
+  return mergeFormFields(DEFAULT_STUDENT_REGISTRATION_FIELDS, saved)
 }
 
 export const DEFAULT_CENTRE_REGISTRATION_FIELDS: RegistrationFieldConfig[] = [
@@ -683,28 +680,346 @@ export const DEFAULT_CENTRE_REGISTRATION_FIELDS: RegistrationFieldConfig[] = [
 ]
 
 export function mergeCentreRegistrationFields(saved: unknown): RegistrationFieldConfig[] {
-  if (!Array.isArray(saved) || saved.length === 0) return DEFAULT_CENTRE_REGISTRATION_FIELDS
-  const defaultKeys = new Set(DEFAULT_CENTRE_REGISTRATION_FIELDS.map((d) => d.key))
-  const savedMap = new Map<string, Partial<RegistrationFieldConfig>>()
-  const customFields: RegistrationFieldConfig[] = []
-  for (const item of saved) {
-    if (item && typeof item === 'object' && typeof (item as { key?: unknown }).key === 'string') {
-      const typed = item as RegistrationFieldConfig
-      savedMap.set(typed.key, typed)
-      if (typed.isCustom && !defaultKeys.has(typed.key)) {
-        customFields.push(typed)
-      }
-    }
+  return mergeFormFields(DEFAULT_CENTRE_REGISTRATION_FIELDS, saved)
+}
+
+export const DEFAULT_USER_FORM_FIELDS: RegistrationFieldConfig[] = [
+  {
+    key: 'firstName',
+    step: 1,
+    label: 'First Name',
+    kind: 'text',
+    visible: true,
+    required: true,
+    lockedVisible: true,
+    lockedRequired: true,
+    minLength: 2,
+    maxLength: 60,
+    lettersOnly: true,
+    errorMessage: 'First Name must be 2 to 60 letters.',
+  },
+  {
+    key: 'lastName',
+    step: 1,
+    label: 'Last Name',
+    kind: 'text',
+    visible: true,
+    required: true,
+    lockedVisible: true,
+    lockedRequired: true,
+    minLength: 1,
+    maxLength: 60,
+    lettersOnly: true,
+    errorMessage: 'Last Name must be 1 to 60 letters.',
+  },
+  {
+    key: 'email',
+    step: 1,
+    label: 'Official Email',
+    kind: 'text',
+    visible: true,
+    required: true,
+    lockedVisible: true,
+    lockedRequired: true,
+    uniqueCheck: true,
+    minLength: 5,
+    maxLength: 120,
+    errorMessage: 'Please enter a valid official email address.',
+  },
+  {
+    key: 'designation',
+    step: 1,
+    label: 'Designation',
+    kind: 'text',
+    visible: true,
+    required: false,
+    minLength: 2,
+    maxLength: 80,
+    errorMessage: 'Designation must be 2 to 80 characters.',
+  },
+  {
+    key: 'password',
+    step: 1,
+    label: 'Temporary Password',
+    kind: 'text',
+    visible: true,
+    required: true,
+    lockedVisible: true,
+    lockedRequired: true,
+    minLength: 8,
+    maxLength: 64,
+    errorMessage: 'Password must be at least 8 characters with uppercase, lowercase, number, and symbol.',
+  },
+  {
+    key: 'roleCodes',
+    step: 1,
+    label: 'Assigned Roles',
+    kind: 'select',
+    visible: true,
+    required: true,
+    lockedVisible: true,
+    lockedRequired: true,
+    errorMessage: 'Select at least one role for the user.',
+  },
+]
+
+export const DEFAULT_CONTENT_FORM_FIELDS: RegistrationFieldConfig[] = [
+  // Step 1: Academic & Syllabus Mapping
+  {
+    key: 'academicSessionId',
+    step: 1,
+    label: 'Academic Session',
+    kind: 'select',
+    visible: true,
+    required: false,
+    errorMessage: 'Please select an Academic Session.',
+  },
+  {
+    key: 'gradeId',
+    step: 1,
+    label: 'Course / Grade',
+    kind: 'select',
+    visible: true,
+    required: true,
+    lockedVisible: true,
+    lockedRequired: true,
+    errorMessage: 'Course / Grade is required.',
+  },
+  {
+    key: 'subjectId',
+    step: 1,
+    label: 'Subject',
+    kind: 'select',
+    visible: true,
+    required: true,
+    lockedVisible: true,
+    lockedRequired: true,
+    errorMessage: 'Subject is required.',
+  },
+  {
+    key: 'chapterId',
+    step: 1,
+    label: 'Chapter',
+    kind: 'select',
+    visible: true,
+    required: false,
+    errorMessage: 'Please select a Chapter.',
+  },
+  {
+    key: 'topicId',
+    step: 1,
+    label: 'Topic',
+    kind: 'select',
+    visible: true,
+    required: false,
+    errorMessage: 'Please select a Topic.',
+  },
+  {
+    key: 'subtopicId',
+    step: 1,
+    label: 'Subtopic',
+    kind: 'select',
+    visible: true,
+    required: false,
+    errorMessage: 'Please select a Subtopic.',
+  },
+  {
+    key: 'learningOutcomeIds',
+    step: 1,
+    label: 'Learning Outcomes (LOs)',
+    kind: 'select',
+    visible: true,
+    required: false,
+    errorMessage: 'Select at least one Learning Outcome.',
+  },
+  // Step 2: File & Content Details
+  {
+    key: 'file',
+    step: 2,
+    label: 'Learning Material File',
+    kind: 'upload',
+    visible: true,
+    required: true,
+    lockedVisible: true,
+    lockedRequired: true,
+    uploadMode: 'document',
+    maxSizeMb: 100,
+    blockDoubleExt: true,
+    errorMessage: 'Please attach a valid learning material file (.exe and executables are blocked).',
+  },
+  {
+    key: 'title',
+    step: 2,
+    label: 'Content Title',
+    kind: 'text',
+    visible: true,
+    required: true,
+    lockedVisible: true,
+    lockedRequired: true,
+    minLength: 3,
+    maxLength: 160,
+    errorMessage: 'Content Title must be between 3 and 160 characters.',
+  },
+  {
+    key: 'contentTypeId',
+    step: 2,
+    label: 'Content Type',
+    kind: 'select',
+    visible: true,
+    required: false,
+    errorMessage: 'Please select a Content Type.',
+  },
+  {
+    key: 'language',
+    step: 2,
+    label: 'Language',
+    kind: 'select',
+    visible: true,
+    required: true,
+    errorMessage: 'Please select a Language.',
+  },
+  {
+    key: 'tags',
+    step: 2,
+    label: 'Tags',
+    kind: 'text',
+    visible: true,
+    required: false,
+    minLength: 0,
+    maxLength: 200,
+    errorMessage: 'Tags cannot exceed 200 characters.',
+  },
+  {
+    key: 'description',
+    step: 2,
+    label: 'Description',
+    kind: 'text',
+    visible: true,
+    required: false,
+    minLength: 0,
+    maxLength: 1000,
+    errorMessage: 'Description cannot exceed 1000 characters.',
+  },
+]
+
+export const DEFAULT_SYLLABUS_FORM_FIELDS: RegistrationFieldConfig[] = [
+  // Step 1: Chapter / Topic / Subtopic Form
+  {
+    key: 'nodeGradeId',
+    step: 1,
+    label: 'Course / Grade',
+    kind: 'select',
+    visible: true,
+    required: true,
+    lockedVisible: true,
+    lockedRequired: true,
+    errorMessage: 'Course / Grade is required.',
+  },
+  {
+    key: 'nodeSubjectId',
+    step: 1,
+    label: 'Subject',
+    kind: 'select',
+    visible: true,
+    required: true,
+    lockedVisible: true,
+    lockedRequired: true,
+    errorMessage: 'Subject is required.',
+  },
+  {
+    key: 'nodeTitle',
+    step: 1,
+    label: 'Chapter / Topic / Subtopic Title',
+    kind: 'text',
+    visible: true,
+    required: true,
+    lockedVisible: true,
+    lockedRequired: true,
+    minLength: 2,
+    maxLength: 150,
+    errorMessage: 'Title must be between 2 and 150 characters.',
+  },
+  {
+    key: 'nodeDescription',
+    step: 1,
+    label: 'Summary / Description',
+    kind: 'text',
+    visible: true,
+    required: false,
+    minLength: 0,
+    maxLength: 500,
+    errorMessage: 'Description cannot exceed 500 characters.',
+  },
+  // Step 2: Learning Outcome Form
+  {
+    key: 'loChapterId',
+    step: 2,
+    label: 'Chapter Mapping',
+    kind: 'select',
+    visible: true,
+    required: false,
+    errorMessage: 'Please select a Chapter.',
+  },
+  {
+    key: 'loTopicId',
+    step: 2,
+    label: 'Topic Mapping',
+    kind: 'select',
+    visible: true,
+    required: false,
+    errorMessage: 'Please select a Topic.',
+  },
+  {
+    key: 'loSubtopicId',
+    step: 2,
+    label: 'Subtopic Mapping',
+    kind: 'select',
+    visible: true,
+    required: false,
+    errorMessage: 'Please select a Subtopic.',
+  },
+  {
+    key: 'loBloomLevel',
+    step: 2,
+    label: "Skill Level (Bloom's Taxonomy)",
+    kind: 'select',
+    visible: true,
+    required: false,
+    errorMessage: 'Please select a Skill Level.',
+  },
+  {
+    key: 'loDescription',
+    step: 2,
+    label: 'Learning Outcome Description',
+    kind: 'text',
+    visible: true,
+    required: true,
+    lockedVisible: true,
+    lockedRequired: true,
+    minLength: 10,
+    maxLength: 500,
+    errorMessage: 'Learning Outcome description must be between 10 and 500 characters.',
+  },
+]
+
+export type ConfigFormType = 'STUDENT' | 'CENTRE' | 'USER' | 'CONTENT' | 'SYLLABUS'
+
+export function getDefaultFieldsForFormType(formType: ConfigFormType): RegistrationFieldConfig[] {
+  switch (formType) {
+    case 'CENTRE':
+      return DEFAULT_CENTRE_REGISTRATION_FIELDS
+    case 'USER':
+      return DEFAULT_USER_FORM_FIELDS
+    case 'CONTENT':
+      return DEFAULT_CONTENT_FORM_FIELDS
+    case 'SYLLABUS':
+      return DEFAULT_SYLLABUS_FORM_FIELDS
+    case 'STUDENT':
+    default:
+      return DEFAULT_STUDENT_REGISTRATION_FIELDS
   }
-  const merged = DEFAULT_CENTRE_REGISTRATION_FIELDS.map((def) => {
-    const override = savedMap.get(def.key)
-    if (!override) return def
-    return {
-      ...def,
-      ...override,
-      visible: def.lockedVisible ? true : (override.visible ?? def.visible),
-      required: def.lockedRequired ? true : (override.required ?? def.required),
-    }
-  })
-  return [...merged, ...customFields]
+}
+
+export function mergeFieldsForFormType(formType: ConfigFormType, saved: unknown): RegistrationFieldConfig[] {
+  return mergeFormFields(getDefaultFieldsForFormType(formType), saved)
 }

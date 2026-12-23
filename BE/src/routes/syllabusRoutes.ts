@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
+import { getCentreOfferedScope } from '../lib/centreScope.js'
 import { recordAuditEvent, requirePermission } from '../middleware/rbac.js'
 
 export const syllabusRouter = Router()
@@ -15,7 +16,8 @@ function slugCode(input: string, maxLen = 12): string {
   )
 }
 
-syllabusRouter.get('/meta', requirePermission('syllabus:view'), async (_req, res) => {
+syllabusRouter.get('/meta', requirePermission('syllabus:view'), async (req, res) => {
+  const centreScope = await getCentreOfferedScope(req)
   const [sessions, grades, subjects, languages] = await Promise.all([
     prisma.academicSession.findMany({
       where: { status: 'ACTIVE' },
@@ -23,12 +25,22 @@ syllabusRouter.get('/meta', requirePermission('syllabus:view'), async (_req, res
       orderBy: [{ isCurrent: 'desc' }, { startDate: 'desc' }],
     }),
     prisma.grade.findMany({
-      where: { status: 'ACTIVE' },
+      where: {
+        status: 'ACTIVE',
+        ...(centreScope.isCentreScoped && centreScope.offeredGradeIds.length > 0
+          ? { id: { in: centreScope.offeredGradeIds } }
+          : {}),
+      },
       select: { id: true, code: true, name: true, displayOrder: true },
       orderBy: { displayOrder: 'asc' },
     }),
     prisma.subject.findMany({
-      where: { status: 'ACTIVE' },
+      where: {
+        status: 'ACTIVE',
+        ...(centreScope.isCentreScoped && centreScope.offeredSubjectIds.length > 0
+          ? { id: { in: centreScope.offeredSubjectIds } }
+          : {}),
+      },
       select: {
         id: true,
         code: true,
@@ -67,12 +79,21 @@ syllabusRouter.get('/tree', requirePermission('syllabus:view'), async (req, res)
   const gradeId = typeof req.query.gradeId === 'string' ? req.query.gradeId.trim() : ''
   const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : ''
   const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : ''
+  const centreScope = await getCentreOfferedScope(req)
 
   const chapters = await prisma.syllabusChapter.findMany({
     where: {
       deletedAt: null,
-      ...(gradeId ? { gradeId } : {}),
-      ...(subjectId ? { subjectId } : {}),
+      ...(gradeId
+        ? { gradeId }
+        : centreScope.isCentreScoped && centreScope.offeredGradeIds.length > 0
+          ? { gradeId: { in: centreScope.offeredGradeIds } }
+          : {}),
+      ...(subjectId
+        ? { subjectId }
+        : centreScope.isCentreScoped && centreScope.offeredSubjectIds.length > 0
+          ? { subjectId: { in: centreScope.offeredSubjectIds } }
+          : {}),
     },
     include: {
       grade: { select: { id: true, code: true, name: true } },

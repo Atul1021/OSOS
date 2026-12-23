@@ -301,7 +301,9 @@ export interface RegistrationFieldConfig {
   errorMessage: string
 }
 
-export async function fetchRegistrationConfig(formType: 'STUDENT' | 'CENTRE' = 'STUDENT'): Promise<{
+export type RegistrationFormType = 'STUDENT' | 'CENTRE' | 'USER' | 'CONTENT' | 'SYLLABUS'
+
+export async function fetchRegistrationConfig(formType: RegistrationFormType = 'STUDENT'): Promise<{
   fields: RegistrationFieldConfig[]
   updatedAt: string | null
 }> {
@@ -312,7 +314,7 @@ export async function fetchRegistrationConfig(formType: 'STUDENT' | 'CENTRE' = '
 }
 
 export async function saveRegistrationConfig(payload: {
-  formType: 'STUDENT' | 'CENTRE'
+  formType: RegistrationFormType
   reset?: boolean
   fields?: RegistrationFieldConfig[]
 }): Promise<{ fields: RegistrationFieldConfig[]; updatedAt: string | null }> {

@@ -4,6 +4,7 @@ import { Router } from 'express'
 import multer from 'multer'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
+import { getCentreOfferedScope } from '../lib/centreScope.js'
 import { recordAuditEvent, requireAuth, requirePermission } from '../middleware/rbac.js'
 
 export const contentLibraryRouter = Router()
@@ -219,13 +220,28 @@ contentLibraryRouter.get('/items', requirePermission('content:view'), async (req
   const language = typeof req.query.language === 'string' ? req.query.language.trim() : ''
   const reviewStage = typeof req.query.reviewStage === 'string' ? req.query.reviewStage.trim() : ''
   const includeDeleted = req.query.includeDeleted === 'true'
+  const centreScope = await getCentreOfferedScope(req)
+
+  if (centreScope.isCentreScoped && centreScope.offeredSubjectIds.length === 0) {
+    res.json({ ok: true, items: [] })
+    return
+  }
 
   const rows = await prisma.contentItem.findMany({
     where: {
-      ...(includeDeleted ? {} : { deletedAt: null }),
+      ...(includeDeleted && !centreScope.isCentreScoped ? {} : { deletedAt: null }),
+      ...(centreScope.isCentreScoped ? { status: 'ACTIVE' } : {}),
       ...(sessionId ? { academicSessionId: sessionId } : {}),
-      ...(gradeId ? { gradeId } : {}),
-      ...(subjectId ? { subjectId } : {}),
+      ...(gradeId
+        ? { gradeId }
+        : centreScope.isCentreScoped && centreScope.offeredGradeIds.length > 0
+          ? { gradeId: { in: centreScope.offeredGradeIds } }
+          : {}),
+      ...(subjectId
+        ? { subjectId }
+        : centreScope.isCentreScoped && centreScope.offeredSubjectIds.length > 0
+          ? { subjectId: { in: centreScope.offeredSubjectIds } }
+          : {}),
       ...(chapterId ? { chapterId } : {}),
       ...(topicId ? { topicId } : {}),
       ...(categoryId ? { categoryId } : {}),
