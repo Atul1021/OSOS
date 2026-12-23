@@ -187,7 +187,7 @@ export const ROLES: RoleDefinition[] = [
     groups: [
       {
         label: 'SIOS CENTRE',
-        links: ['Dashboard', 'Approvals', 'Administration', 'Curriculum & Content', 'Operations', 'Reports'],
+        links: ['Dashboard', 'Approvals', 'Administration', 'Syllabus & Hierarchy', 'Content Library', 'Operations', 'Reports'],
       },
     ],
     defaultScope: makeScope({
@@ -244,7 +244,7 @@ export const ROLES: RoleDefinition[] = [
     groups: [
       {
         label: 'CONTENT STUDIO',
-        links: ['Executive Dashboard', 'Curriculum & Content', 'Programmes', 'MIS Reports'],
+        links: ['Executive Dashboard', 'Syllabus & Hierarchy', 'Content Library', 'Programmes', 'MIS Reports'],
       },
     ],
     defaultScope: makeScope({
@@ -263,7 +263,7 @@ export const ROLES: RoleDefinition[] = [
     groups: [
       {
         label: 'CONTENT APPROVAL',
-        links: ['Executive Dashboard', 'Curriculum & Content', 'Approval Workflows', 'MIS Reports'],
+        links: ['Executive Dashboard', 'Syllabus & Hierarchy', 'Content Library', 'Approval Workflows', 'MIS Reports'],
       },
     ],
     defaultScope: makeScope({

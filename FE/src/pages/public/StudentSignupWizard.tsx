@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, Plus, ShieldCheck, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, Info, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import {
   DocumentCardList,
   type DossierDocumentItem,
@@ -13,12 +13,15 @@ import { t } from '../../i18n/translations'
 import { formatSocialCategory } from '../../utils/formatters'
 import { ApiError, apiPost } from '../../services/apiClient'
 import {
+  fetchAcademicCatalog,
   fetchGeoBlocks,
   fetchGeoDistricts,
   fetchGeoStates,
   fetchPublicStudyCentres,
   fetchRegistrationConfig,
   registerStudentAuth,
+  type AcademicCatalogGrade,
+  type AcademicCatalogSubject,
   type GeoBlockItem,
   type GeoDistrictItem,
   type GeoStateItem,
@@ -321,11 +324,27 @@ export function StudentSignupWizard({
   const [customFieldsList, setCustomFieldsList] = useState<RegistrationFieldConfig[]>([])
   const [customValues, setCustomValues] = useState<Record<string, string | UploadedDocumentMeta | null>>({})
   const [customErrors, setCustomErrors] = useState<Record<string, string>>({})
+  const [catalogGrades, setCatalogGrades] = useState<AcademicCatalogGrade[]>([])
+  const [catalogSubjects, setCatalogSubjects] = useState<AcademicCatalogSubject[]>([])
+  const [selectedGradeId, setSelectedGradeId] = useState<string>(initialData?.grade?.id ?? 'grade-10')
 
   useEffect(() => {
     fetchPublicStudyCentres()
       .then(setStudyCentres)
       .catch(() => setStudyCentres([]))
+    fetchAcademicCatalog()
+      .then((res) => {
+        setCatalogGrades(res.grades ?? [])
+        setCatalogSubjects(res.subjects ?? [])
+        if (!initialData?.grade?.id && res.grades?.length) {
+          const g10 = res.grades.find((g) => g.code === 'G10' || g.id === 'grade-10') ?? res.grades[0]
+          if (g10) setSelectedGradeId(g10.id)
+        }
+      })
+      .catch(() => {
+        setCatalogGrades([])
+        setCatalogSubjects([])
+      })
   }, [])
 
   useEffect(() => {
@@ -734,6 +753,10 @@ export function StudentSignupWizard({
             blockId: form.blockId || undefined,
             pinCode: form.pinCode.trim(),
             courseLevel: form.courseLevel,
+            gradeId: selectedGradeId,
+            subjectIds: catalogSubjects
+              .filter((s) => s.gradeIds.includes(selectedGradeId) && s.subjectTypeCode === 'COMPULSORY')
+              .map((s) => s.id),
             lastQualification: form.lastQualification,
             preferredMedium: form.preferredMedium,
             preferredSchoolId: form.preferredSchoolId || undefined,
@@ -768,6 +791,10 @@ export function StudentSignupWizard({
         blockId: form.blockId,
         pinCode: form.pinCode.trim(),
         courseLevel: form.courseLevel,
+        gradeId: selectedGradeId,
+        subjectIds: catalogSubjects
+          .filter((s) => s.gradeIds.includes(selectedGradeId) && s.subjectTypeCode === 'COMPULSORY')
+          .map((s) => s.id),
         lastQualification: form.lastQualification,
         preferredMedium: form.preferredMedium,
         preferredSchoolId: form.preferredSchoolId || undefined,
@@ -833,6 +860,10 @@ export function StudentSignupWizard({
         blockId: form.blockId || undefined,
         pinCode: form.pinCode.trim() || undefined,
         courseLevel: form.courseLevel,
+        gradeId: selectedGradeId,
+        subjectIds: catalogSubjects
+          .filter((s) => s.gradeIds.includes(selectedGradeId) && s.subjectTypeCode === 'COMPULSORY')
+          .map((s) => s.id),
         lastQualification: form.lastQualification || undefined,
         preferredMedium: form.preferredMedium,
         preferredSchoolId: form.preferredSchoolId || undefined,
@@ -1370,7 +1401,21 @@ export function StudentSignupWizard({
                     {renderErr('lastQualification')}
                   </label>
 
-                  <label className="block text-xs font-semibold text-[#3f5f63] sm:col-span-2">
+                  <label className="block text-xs font-semibold text-[#3f5f63]">
+                    Course / Grade *
+                    <SelectDropdown
+                      value={selectedGradeId}
+                      placeholder="Select Course / Grade"
+                      options={
+                        catalogGrades.length > 0
+                          ? catalogGrades.map((g) => ({ value: g.id, label: `${g.name} (${g.code})` }))
+                          : [{ value: 'grade-10', label: 'Class X (G10)' }]
+                      }
+                      onChange={(v) => setSelectedGradeId(v)}
+                    />
+                  </label>
+
+                  <label className="block text-xs font-semibold text-[#3f5f63]">
                     Preferred SIOS Study Centre (Optional)
                     <SelectDropdown
                       value={form.preferredSchoolId}
@@ -1396,6 +1441,45 @@ export function StudentSignupWizard({
                       onChange={(v) => updateField('preferredSchoolId', v)}
                     />
                   </label>
+
+                  {(() => {
+                    const chosenCentre = studyCentres.find((c) => c.id === form.preferredSchoolId)
+                    const gradeObj = catalogGrades.find((g) => g.id === selectedGradeId)
+                    const gradeSubjs = catalogSubjects.filter((s) => s.gradeIds.includes(selectedGradeId))
+                    const centreSubjs =
+                      chosenCentre?.offeredSubjectIds?.length
+                        ? gradeSubjs.filter((s) => chosenCentre.offeredSubjectIds!.includes(s.id))
+                        : gradeSubjs
+                    if (centreSubjs.length === 0) return null
+                    const comp = centreSubjs.filter((s) => s.subjectTypeCode === 'COMPULSORY')
+                    const opt = centreSubjs.filter((s) => s.subjectTypeCode !== 'COMPULSORY')
+                    return (
+                      <div className="sm:col-span-2 rounded-xl border border-[#b7ded7] bg-[#f2faf8] p-3.5 text-xs">
+                        <div className="flex items-start gap-2.5">
+                          <Info size={16} className="mt-0.5 shrink-0 text-[#0c7a72]" />
+                          <div className="min-w-0 space-y-2">
+                            <div className="font-bold text-[#173f4a]">
+                              {chosenCentre
+                                ? `Subjects Available at ${chosenCentre.name} (${gradeObj?.name ?? 'Class X'})`
+                                : `Subjects Available for ${gradeObj?.name ?? 'Class X'}`}
+                            </div>
+                            {comp.length > 0 && (
+                              <div className="text-[#3f5f63]">
+                                <span className="font-semibold text-[#0c7a72]">Compulsory:</span>{' '}
+                                {comp.map((s) => `${s.name} (${s.code})`).join(', ')}
+                              </div>
+                            )}
+                            {opt.length > 0 && (
+                              <div className="text-[#3f5f63]">
+                                <span className="font-semibold text-[#0c7a72]">Optional / Elective:</span>{' '}
+                                {opt.map((s) => `${s.name} (${s.code})`).join(', ')}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  })()}
                 </div>
 
                 {/* Part B: Generic Govt / Education IDs */}
@@ -1762,8 +1846,12 @@ export function StudentSignupWizard({
                       <button type="button" onClick={() => setStep(3)} className="underline">Edit</button>
                     </div>
                     <p className="text-[#173f4a]">
-                      <strong>Programme:</strong> Class 10 — Secondary (
-                      {form.preferredMedium === 'or' ? 'Odia' : form.preferredMedium === 'hi' ? 'Hindi' : 'English'})
+                      <strong>Programme / Grade:</strong>{' '}
+                      {(() => {
+                        const g = catalogGrades.find((gr) => gr.id === selectedGradeId)
+                        const med = form.preferredMedium === 'or' ? 'Odia' : form.preferredMedium === 'hi' ? 'Hindi' : 'English'
+                        return `${g ? `${g.name} (${g.code})` : 'Class X (G10)'} · ${med}`
+                      })()}
                     </p>
                     <p className="text-[#547376]"><strong>Last Class Passed:</strong> {form.lastQualification || '—'}</p>
                     <p className="text-[#547376]">

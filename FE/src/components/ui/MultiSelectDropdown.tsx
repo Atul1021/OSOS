@@ -17,6 +17,7 @@ interface MultiSelectDropdownProps {
   error?: string
   searchable?: boolean
   searchPlaceholder?: string
+  maxSelect?: number
   onChange: (values: string[]) => void
 }
 
@@ -28,6 +29,7 @@ export function MultiSelectDropdown({
   error,
   searchable = true,
   searchPlaceholder = 'Search…',
+  maxSelect,
   onChange,
 }: MultiSelectDropdownProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -184,9 +186,11 @@ export function MultiSelectDropdown({
             <div className="flex items-center justify-between border-b border-[#eaf2ef] bg-[#f8fcfa] px-3 py-1.5 text-[11px] font-semibold">
               <span className="text-[#547376]">{selectedOptions.length} selected</span>
               <div className="flex items-center gap-3">
-                <button type="button" onClick={selectAll} className="text-[#0B7A75] hover:underline">
-                  Select All
-                </button>
+                {!maxSelect && (
+                  <button type="button" onClick={selectAll} className="text-[#0B7A75] hover:underline">
+                    Select All
+                  </button>
+                )}
                 <button type="button" onClick={clearUnlocked} className="text-[#64748b] hover:underline">
                   Clear
                 </button>

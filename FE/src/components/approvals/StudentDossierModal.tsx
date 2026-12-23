@@ -71,6 +71,15 @@ interface StudentDetail {
   approvalMeta?: { status?: string; remark?: string; reviewedAt?: string } | null
   approvalStatus: 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED'
   assignedSchool: { id: string; name: string; udiseCode: string } | null
+  grade?: { id: string; code: string; name: string } | null
+  subjects?: Array<{
+    id: string
+    code: string
+    name: string
+    categoryName: string | null
+    subjectTypeName: string | null
+    isCompulsory: boolean
+  }>
   createdAt: string
   identityDocuments: IdentityDocDetail[]
 }
@@ -373,11 +382,37 @@ export function StudentDossierModal({
                       3. Academics &amp; Identity Numbers
                     </h4>
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                      <div><span className="text-slate-500">Course Level:</span> <strong className="text-slate-900">{formatCourseLevel(detail.courseLevel)}</strong></div>
+                      <div><span className="text-slate-500">Course / Grade:</span> <strong className="text-slate-900">{detail.grade ? `${detail.grade.name} (${detail.grade.code})` : formatCourseLevel(detail.courseLevel)}</strong></div>
                       <div><span className="text-slate-500">Last Qualification:</span> <strong className="text-slate-900">{detail.lastQualification || '—'}</strong></div>
                       <div><span className="text-slate-500">Preferred Medium:</span> <strong className="text-slate-900">{formatMedium(detail.preferredMedium)}</strong></div>
                       <div><span className="text-slate-500">Assigned Study Centre:</span> <strong className="text-slate-900">{detail.assignedSchool?.name || 'Unassigned'}</strong></div>
                     </div>
+
+                    {(detail.subjects?.length ?? 0) > 0 && (
+                      <div className="mt-3 border-t border-slate-200 pt-3">
+                        <div className="mb-1.5 font-semibold text-slate-700">
+                          Enrolled Subjects ({detail.subjects!.length})
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {detail.subjects!.map((s) => (
+                            <span
+                              key={s.id}
+                              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold ${
+                                s.isCompulsory
+                                  ? 'bg-[#e7f6f1] text-[#0B7A75] ring-1 ring-[#0B7A75]/20'
+                                  : 'bg-slate-100 text-slate-700 ring-1 ring-slate-200'
+                              }`}
+                            >
+                              <span>{s.name}</span>
+                              <span className="font-mono text-[10px] opacity-80">({s.code})</span>
+                              {s.subjectTypeName && (
+                                <span className="text-[10px] opacity-75">· {s.subjectTypeName}</span>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                     {detail.identityDocuments.length > 0 && (
                       <div className="mt-3 space-y-2 border-t border-slate-200 pt-3">

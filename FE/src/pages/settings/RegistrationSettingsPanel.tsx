@@ -372,26 +372,26 @@ export function RegistrationSettingsPanel() {
                                     </td>
 
                                     <td className="px-3 py-2.5 align-top">
-                                      {(f.kind === 'text' || f.kind === 'digits') && (
+                                      {(f.kind === 'text' || f.kind === 'digits' || f.key === 'subjects') && (
                                         <div className="flex flex-wrap items-center gap-2">
                                           <label className="inline-flex items-center gap-1 text-[11px] text-[#3f5f63]">
-                                            Min
+                                            {f.key === 'subjects' ? 'Min Subjects' : 'Min'}
                                             <input
                                               type="number"
                                               min={0}
-                                              max={500}
+                                              max={f.key === 'subjects' ? 10 : 500}
                                               value={f.minLength ?? 0}
                                               onChange={(e) => updateFieldCfg(f.key, { minLength: Number(e.target.value) || 0 })}
                                               className="h-7 w-14 rounded border border-[#d3e2de] px-1.5 text-xs"
                                             />
                                           </label>
                                           <label className="inline-flex items-center gap-1 text-[11px] text-[#3f5f63]">
-                                            Max
+                                            {f.key === 'subjects' ? 'Max Subjects' : 'Max'}
                                             <input
                                               type="number"
                                               min={1}
-                                              max={500}
-                                              value={f.maxLength ?? 50}
+                                              max={f.key === 'subjects' ? 10 : 500}
+                                              value={f.maxLength ?? (f.key === 'subjects' ? 2 : 50)}
                                               onChange={(e) => updateFieldCfg(f.key, { maxLength: Math.max(1, Number(e.target.value) || 1) })}
                                               className="h-7 w-14 rounded border border-[#d3e2de] px-1.5 text-xs"
                                             />

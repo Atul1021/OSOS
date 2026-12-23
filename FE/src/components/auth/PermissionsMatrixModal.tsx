@@ -19,71 +19,119 @@ const PERMISSION_TREE: ModuleGroup[] = [
     rows: [
       {
         key: 'dashboard',
-        label: 'Dashboard & Reports',
+        label: 'Dashboard & Executive Overview',
         codes: { view: 'reports:view', create: 'reports:export' },
       },
     ],
   },
   {
-    section: 'ADMINISTRATION',
+    section: 'ACCESS MANAGEMENT',
     rows: [
       {
         key: 'access-mgmt',
         label: 'Access Management',
-        codes: { view: 'roles:view', create: 'roles:create', edit: 'roles:edit', delete: 'roles:delete' },
+        codes: { view: 'roles:view', create: 'roles:create', edit: 'roles:manage', delete: 'roles:delete' },
         children: [
-          { key: 'roles', label: 'Roles & Permissions', codes: { view: 'roles:view', create: 'roles:create', edit: 'roles:manage', delete: 'roles:delete' } },
-          { key: 'users', label: 'Users & Multi-Role', codes: { view: 'users:view', create: 'users:create', edit: 'users:edit', delete: 'users:delete' } },
-          { key: 'audit', label: 'Activity & Audit Log', codes: { view: 'audit:view', create: 'audit:export' } },
+          { key: 'users', label: 'User Management', codes: { view: 'users:view', create: 'users:create', edit: 'users:edit', delete: 'users:delete' } },
+          { key: 'roles', label: 'Role Management', codes: { view: 'roles:view', create: 'roles:create', edit: 'roles:manage', delete: 'roles:delete' } },
+          { key: 'masters', label: 'Master Management', codes: { view: 'masters:view', create: 'masters:create', edit: 'masters:edit', delete: 'masters:delete' } },
+          { key: 'registration', label: 'Registration Management', codes: { view: 'registration:view', create: 'registration:create', edit: 'registration:edit', delete: 'registration:delete' } },
+          { key: 'sms', label: 'SMS Management', codes: { view: 'sms:view', create: 'sms:create', edit: 'sms:edit', delete: 'sms:delete' } },
         ],
-      },
-      {
-        key: 'org-hierarchy',
-        label: 'Organisation Hierarchy (State / District / Block / Centre)',
-        codes: { view: 'schools:view', create: 'schools:create', edit: 'schools:manage' },
       },
     ],
   },
   {
-    section: 'STUDENT & ENROLMENT',
+    section: 'APPROVALS & ADMINISTRATION',
     rows: [
       {
-        key: 'enrolment',
-        label: 'Student Enrolment, USID & BSE Mapping',
+        key: 'approvals',
+        label: 'Approvals',
         codes: { view: 'enrolment:view', create: 'enrolment:create', edit: 'enrolment:approve', delete: 'enrolment:reject' },
         children: [
-          { key: 'bse', label: 'BSE Roll Mapping', codes: { view: 'enrolment:view', edit: 'enrolment:manage' } },
+          { key: 'student-approvals', label: 'Student Approvals', codes: { view: 'enrolment:view', create: 'enrolment:create', edit: 'enrolment:approve', delete: 'enrolment:reject' } },
+          { key: 'centre-approvals', label: 'Centre Approvals', codes: { view: 'schools:view', create: 'schools:create', edit: 'schools:manage', delete: 'schools:delete' } },
+          { key: 'content-approvals', label: 'Content Approvals', codes: { view: 'content:view', edit: 'content:approve', delete: 'content:reject' } },
+        ],
+      },
+      {
+        key: 'administration',
+        label: 'Administration',
+        codes: { view: 'schools:view', create: 'schools:create', edit: 'schools:edit', delete: 'schools:manage' },
+        children: [
+          { key: 'student-enrolment', label: 'Student Enrolment & USID', codes: { view: 'enrolment:view', create: 'enrolment:create', edit: 'enrolment:manage', delete: 'enrolment:reject' } },
+          { key: 'school-registry', label: 'School / Study Centre Registry', codes: { view: 'schools:view', create: 'schools:create', edit: 'schools:edit', delete: 'schools:manage' } },
         ],
       },
     ],
   },
   {
-    section: 'E-CONTENT & LMS',
+    section: 'ACADEMICS & PROGRAMMES',
     rows: [
       {
-        key: 'content',
-        label: 'Grade 10 E-Content & 4-Stage Approval',
+        key: 'academics',
+        label: 'Academics & Programmes',
         codes: { view: 'content:view', create: 'content:create', edit: 'content:approve', delete: 'content:reject' },
-      },
-      {
-        key: 'assessments',
-        label: 'Assessments, Attendance & Grading',
-        codes: { view: 'assessments:view', create: 'assessments:create', edit: 'assessments:manage' },
+        children: [
+          { key: 'syllabus', label: 'Syllabus & Hierarchy', codes: { view: 'syllabus:view', create: 'syllabus:create', edit: 'syllabus:edit', delete: 'syllabus:delete' } },
+          { key: 'content', label: 'Content Library', codes: { view: 'content:view', create: 'content:create', edit: 'content:approve', delete: 'content:reject' } },
+          { key: 'programmes', label: 'Programmes', codes: { view: 'programmes:view', create: 'programmes:create', edit: 'programmes:edit', delete: 'programmes:delete' } },
+          { key: 'training', label: 'Teacher Training', codes: { view: 'training:view', create: 'training:create', edit: 'training:edit', delete: 'training:delete' } },
+          { key: 'assessments', label: 'Assessments & Question Banks', codes: { view: 'assessments:view', create: 'assessments:create', edit: 'assessments:manage', delete: 'assessments:edit' } },
+        ],
       },
     ],
   },
   {
-    section: 'SUPPORT & INTEGRATIONS',
+    section: 'OPERATIONS & SUPPORT',
     rows: [
       {
-        key: 'helpdesk',
-        label: 'Centralised Helpdesk & Grievances',
+        key: 'operations',
+        label: 'Operations',
         codes: { view: 'helpdesk:view', create: 'helpdesk:create', edit: 'helpdesk:manage', delete: 'helpdesk:export' },
+        children: [
+          { key: 'helpdesk', label: 'Helpdesk', codes: { view: 'helpdesk:view', create: 'helpdesk:create', edit: 'helpdesk:manage', delete: 'helpdesk:export' } },
+          { key: 'grievances', label: 'Grievance Management', codes: { view: 'grievances:view', create: 'grievances:create', edit: 'grievances:edit', delete: 'grievances:delete' } },
+          { key: 'monitoring', label: 'Field Monitoring', codes: { view: 'monitoring:view', create: 'monitoring:create', edit: 'monitoring:edit', delete: 'monitoring:delete' } },
+          { key: 'circulars', label: 'Circular Management', codes: { view: 'circulars:view', create: 'circulars:create', edit: 'circulars:edit', delete: 'circulars:delete' } },
+          { key: 'devices', label: 'Device Management', codes: { view: 'devices:view', create: 'devices:create', edit: 'devices:edit', delete: 'devices:delete' } },
+          { key: 'bulk-import', label: 'Bulk Data Import', codes: { view: 'import:view', create: 'import:create' } },
+        ],
+      },
+    ],
+  },
+  {
+    section: 'REPORTS, AUDIT & INTEGRATIONS',
+    rows: [
+      {
+        key: 'reports-audit',
+        label: 'Reports & Audit',
+        codes: { view: 'reports:view', create: 'reports:export' },
+        children: [
+          { key: 'mis-reports', label: 'MIS Reports', codes: { view: 'reports:view', create: 'reports:export' } },
+          { key: 'audit', label: 'Audit Trails & Activity Logs', codes: { view: 'audit:view', create: 'audit:export' } },
+          { key: 'data-quality', label: 'Data Quality', codes: { view: 'dataquality:view', edit: 'dataquality:edit' } },
+        ],
       },
       {
         key: 'vsk',
         label: 'Vidya Samiksha Kendra (VSK) Sync',
-        codes: { view: 'reports:view', edit: 'vsk:manage' },
+        codes: { view: 'vsk:view', edit: 'vsk:manage' },
+      },
+    ],
+  },
+  {
+    section: 'PORTAL (STUDENT / TEACHER / PARENT)',
+    rows: [
+      {
+        key: 'portal-learning',
+        label: 'Portal Learning & Classroom',
+        codes: { view: 'learning:view', create: 'learning:create' },
+        children: [
+          { key: 'ai-tutor', label: 'AI Tutor & Whiteboard', codes: { view: 'tutor:view', create: 'tutor:create' } },
+          { key: 'my-learning', label: 'My Learning / Courses', codes: { view: 'learning:view', create: 'learning:create' } },
+          { key: 'attendance', label: 'Attendance & Homework', codes: { view: 'attendance:view', create: 'attendance:create', edit: 'attendance:edit' } },
+        ],
       },
     ],
   },
@@ -105,7 +153,15 @@ export function PermissionsMatrixModal({
   onSave: (nextPerms: string[], channel: 'web' | 'mobile') => Promise<void>
 }) {
   const [channel] = useState<'web' | 'mobile'>('web')
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({ 'access-mgmt': true, enrolment: true })
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({
+    'access-mgmt': true,
+    approvals: true,
+    administration: true,
+    academics: true,
+    operations: true,
+    'reports-audit': true,
+    'portal-learning': true,
+  })
   const [selected, setSelected] = useState<Set<string>>(() => new Set(initialPerms))
   const [saving, setSaving] = useState(false)
 

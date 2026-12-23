@@ -51,7 +51,7 @@ async function tryRefreshAccessToken(): Promise<string | null> {
   return refreshPromise
 }
 
-async function request<T>(method: 'GET' | 'POST', url: string, body?: unknown, retried = false): Promise<T> {
+async function request<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, body?: unknown, retried = false): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (inMemoryAccessToken) {
     headers.Authorization = `Bearer ${inMemoryAccessToken}`
@@ -61,7 +61,7 @@ async function request<T>(method: 'GET' | 'POST', url: string, body?: unknown, r
     method,
     credentials: 'include',
     headers,
-    ...(method === 'POST' && body !== undefined ? { body: JSON.stringify(body) } : {}),
+    ...((method === 'POST' || method === 'PATCH') && body !== undefined ? { body: JSON.stringify(body) } : {}),
   })
 
   if (
@@ -98,6 +98,14 @@ export function apiGet<T>(url: string): Promise<T> {
 
 export function apiPost<T>(url: string, body?: unknown): Promise<T> {
   return request<T>('POST', url, body)
+}
+
+export function apiPatch<T>(url: string, body?: unknown): Promise<T> {
+  return request<T>('PATCH', url, body)
+}
+
+export function apiDelete<T>(url: string): Promise<T> {
+  return request<T>('DELETE', url)
 }
 
 export async function apiPostFormData<T>(url: string, formData: FormData): Promise<T> {

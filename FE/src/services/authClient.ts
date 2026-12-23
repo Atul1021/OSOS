@@ -104,6 +104,8 @@ export interface StudentRegisterPayload {
   blockId: string
   pinCode: string
   courseLevel: 'SECONDARY_X' | 'PREPARATORY'
+  gradeId?: string
+  subjectIds?: string[]
   lastQualification: string
   preferredMedium: 'or' | 'en' | 'hi'
   preferredSchoolId?: string
@@ -245,6 +247,8 @@ export interface PublicStudyCentreItem {
   stateId: string
   districtId: string
   blockId: string
+  offeredGradeIds?: string[]
+  offeredSubjectIds?: string[]
 }
 
 export async function fetchPublicStudyCentres(districtId?: string): Promise<PublicStudyCentreItem[]> {

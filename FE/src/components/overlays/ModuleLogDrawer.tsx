@@ -42,8 +42,14 @@ function resolveRouteModules(pathname: string): { label: string; modules: string
   if (pathname.includes('centre-approvals')) return { label: 'Centre Approvals', modules: 'centre-approvals' }
   if (pathname.includes('student-enrolment')) return { label: 'Student Enrolment', modules: 'student-enrolment,enrolment' }
   if (pathname.includes('school-registry')) return { label: 'School Registry', modules: 'school-registry' }
+  if (pathname.includes('syllabus-hierarchy')) {
+    return { label: 'Syllabus & Hierarchy', modules: 'syllabus' }
+  }
+  if (pathname.includes('content-approvals')) {
+    return { label: 'Content Approvals', modules: 'content' }
+  }
   if (pathname.includes('curriculum') || pathname.includes('content-library')) {
-    return { label: 'Curriculum & Content', modules: 'content' }
+    return { label: 'Content Library', modules: 'content' }
   }
   return { label: 'All Modules', modules: 'ALL' }
 }

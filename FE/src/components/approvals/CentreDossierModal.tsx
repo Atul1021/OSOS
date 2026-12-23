@@ -50,7 +50,15 @@ interface CentreDetail {
   hasEncryptedHeadId: boolean
   readinessDetails?: Record<string, unknown> | null
   offeredGrades?: Array<{ id: string; code: string; name: string }>
-  offeredSubjects?: Array<{ id: string; code: string; name: string; subjectTypeName?: string | null }>
+  offeredSubjects?: Array<{
+    id: string
+    code: string
+    name: string
+    categoryName?: string | null
+    subjectTypeCode?: string | null
+    subjectTypeName?: string | null
+    gradeNames?: string[]
+  }>
   documents?: Record<string, unknown> | null
   approvalMeta?: { status?: string; remark?: string; reviewedAt?: string } | null
   approvalStatus: 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED'
@@ -353,19 +361,102 @@ export function CentreDossierModal({
                       <div><span className="text-slate-500">Internet:</span> <strong className="text-slate-900">{formatInfraValue(typeof rd.internetType === 'string' ? rd.internetType : rd.hasInternet ? 'Available' : null)}</strong></div>
                       <div><span className="text-slate-500">Power Backup:</span> <strong className="text-slate-900">{formatInfraValue(typeof rd.powerBackup === 'string' ? rd.powerBackup : null)}</strong></div>
                       {(detail.offeredGrades?.length ?? 0) > 0 && (
-                        <div className="col-span-2 sm:col-span-3">
-                          <span className="text-slate-500">Grades Offered:</span>{' '}
-                          <strong className="text-slate-900">
-                            {detail.offeredGrades!.map((g) => `${g.name} (${g.code})`).join(', ')}
-                          </strong>
+                        <div className="col-span-2 flex flex-wrap items-center gap-1.5 sm:col-span-3">
+                          <span className="text-slate-500">Grades Offered:</span>
+                          {detail.offeredGrades!.map((g) => (
+                            <span
+                              key={g.id}
+                              className="inline-flex items-center gap-1 rounded-full border border-[#cce3df] bg-[#eef8f6] px-2.5 py-0.5 text-[11px] font-semibold text-[#0B7A75]"
+                            >
+                              {g.name}
+                              <span className="font-mono text-[10px] text-[#096460]/80">({g.code})</span>
+                            </span>
+                          ))}
                         </div>
                       )}
                       {(detail.offeredSubjects?.length ?? 0) > 0 && (
-                        <div className="col-span-2 sm:col-span-3">
-                          <span className="text-slate-500">Subjects Offered ({detail.offeredSubjects!.length}):</span>{' '}
-                          <strong className="text-slate-900">
-                            {detail.offeredSubjects!.map((s) => `${s.name} (${s.code})`).join(', ')}
-                          </strong>
+                        <div className="col-span-2 mt-1 sm:col-span-3">
+                          <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/80 px-3 py-2">
+                              <span className="text-[11px] font-bold tracking-wide text-slate-700 uppercase">
+                                Subjects Offered ({detail.offeredSubjects!.length})
+                              </span>
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+                                {(() => {
+                                  const comp = detail.offeredSubjects!.filter((s) => s.subjectTypeCode === 'COMPULSORY' || s.subjectTypeName?.toLowerCase() === 'compulsory').length
+                                  const opt = detail.offeredSubjects!.filter((s) => s.subjectTypeCode === 'OPTIONAL' || s.subjectTypeName?.toLowerCase() === 'optional').length
+                                  const elec = detail.offeredSubjects!.filter((s) => s.subjectTypeCode === 'ELECTIVE' || s.subjectTypeName?.toLowerCase() === 'elective').length
+                                  return (
+                                    <>
+                                      {comp > 0 && (
+                                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700 ring-1 ring-emerald-200">
+                                          {comp} Compulsory
+                                        </span>
+                                      )}
+                                      {opt > 0 && (
+                                        <span className="rounded-full bg-sky-50 px-2 py-0.5 text-sky-700 ring-1 ring-sky-200">
+                                          {opt} Optional
+                                        </span>
+                                      )}
+                                      {elec > 0 && (
+                                        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-700 ring-1 ring-amber-200">
+                                          {elec} Elective
+                                        </span>
+                                      )}
+                                    </>
+                                  )
+                                })()}
+                              </div>
+                            </div>
+                            <div className="overflow-x-auto">
+                              <table className="w-full border-collapse text-left text-xs">
+                                <thead>
+                                  <tr className="border-b border-slate-200 bg-slate-50/40 text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
+                                    <th className="w-9 px-3 py-2">#</th>
+                                    <th className="px-3 py-2">Code</th>
+                                    <th className="px-3 py-2">Subject Name</th>
+                                    <th className="px-3 py-2">Course / Grade</th>
+                                    <th className="px-3 py-2">Category</th>
+                                    <th className="px-3 py-2 text-right">Type</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                  {detail.offeredSubjects!.map((s, idx) => {
+                                    const typeLabel = s.subjectTypeName || '—'
+                                    const typeCode = (s.subjectTypeCode || s.subjectTypeName || '').toUpperCase()
+                                    const typeBadgeClass =
+                                      typeCode === 'COMPULSORY'
+                                        ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
+                                        : typeCode === 'OPTIONAL'
+                                          ? 'bg-sky-50 text-sky-700 ring-sky-200'
+                                          : typeCode === 'ELECTIVE'
+                                            ? 'bg-amber-50 text-amber-700 ring-amber-200'
+                                            : 'bg-slate-100 text-slate-600 ring-slate-200'
+                                    return (
+                                      <tr key={s.id} className="hover:bg-slate-50/70">
+                                        <td className="px-3 py-2 font-mono text-[11px] text-slate-400">{idx + 1}</td>
+                                        <td className="px-3 py-2">
+                                          <span className="inline-block rounded bg-[#eef8f6] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#0B7A75]">
+                                            {s.code}
+                                          </span>
+                                        </td>
+                                        <td className="px-3 py-2 font-semibold text-slate-900">{s.name}</td>
+                                        <td className="px-3 py-2 text-slate-600">
+                                          {s.gradeNames && s.gradeNames.length > 0 ? s.gradeNames.join(', ') : '—'}
+                                        </td>
+                                        <td className="px-3 py-2 text-slate-600">{s.categoryName || '—'}</td>
+                                        <td className="px-3 py-2 text-right">
+                                          <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${typeBadgeClass}`}>
+                                            {typeLabel}
+                                          </span>
+                                        </td>
+                                      </tr>
+                                    )
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
                         </div>
                       )}
                       {detail.approvalMeta?.remark && (

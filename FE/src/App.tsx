@@ -15,6 +15,9 @@ import {
   ReportsAuditHub,
 } from './pages/gov/ConsolidatedHubs'
 import { ContentRepositoryPage } from './pages/gov/ContentRepositoryPage'
+import { ContentLibraryPage } from './pages/gov/ContentLibraryPage'
+import { ContentApprovalsPage } from './pages/gov/ContentApprovalsPage'
+import { SyllabusHierarchyPage } from './pages/gov/SyllabusHierarchyPage'
 import {
   AdministrationConsolidatedView,
   AiManagementPage,
@@ -166,9 +169,14 @@ function WorkspaceRouter() {
       return <AdministrationConsolidatedView />
     case 'user-management':
       return <UserManagementPage />
+    case 'syllabus-hierarchy':
+      return <SyllabusHierarchyPage />
+    case 'content-library':
+      return <ContentLibraryPage />
+    case 'content-approvals':
+      return <ContentApprovalsPage />
     case 'curriculum-content':
     case 'curriculum-management':
-    case 'content-library':
     case 'academic-quality':
       return <ContentRepositoryPage />
     case 'ai-management':

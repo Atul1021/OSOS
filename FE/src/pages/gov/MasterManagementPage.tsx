@@ -82,6 +82,8 @@ const SUBTYPE_OPTIONS: Record<Exclude<MasterTab, 'PORTAL'>, Array<{ value: strin
     { value: 'SUBJECT_CATEGORY', label: 'Subject Category' },
     { value: 'SUBJECT_TYPE', label: 'Subject Type' },
     { value: 'SUBJECT', label: 'Subject' },
+    { value: 'CONTENT_CATEGORY', label: 'Content Category' },
+    { value: 'CONTENT_TYPE', label: 'Content Type' },
     { value: 'EDUCATION_BOARD', label: 'Education Board' },
   ],
   ENROLMENT: [
@@ -106,6 +108,8 @@ const SUBTYPE_LABEL: Record<string, string> = {
   SUBJECT_CATEGORY: 'Subject Category',
   SUBJECT_TYPE: 'Subject Type',
   SUBJECT: 'Subject',
+  CONTENT_CATEGORY: 'Content Category',
+  CONTENT_TYPE: 'Content Type',
   EDUCATION_BOARD: 'Education Board',
   SOCIAL_CATEGORY: 'Social Category',
   GENDER: 'Gender',
@@ -305,7 +309,7 @@ export function MasterManagementPage() {
     const next: Record<string, string> = {}
     const hideCodeInput =
       tab === 'ACADEMIC' &&
-      (formSubType === 'GRADE' || formSubType === 'SUBJECT' || formSubType === 'SUBJECT_CATEGORY' || formSubType === 'SUBJECT_TYPE')
+      (formSubType === 'GRADE' || formSubType === 'SUBJECT' || formSubType === 'SUBJECT_CATEGORY' || formSubType === 'SUBJECT_TYPE' || formSubType === 'CONTENT_CATEGORY' || formSubType === 'CONTENT_TYPE')
     if (!hideCodeInput && (formCode.trim().length < 2 || formCode.trim().length > 30)) {
       next.code = 'Code must be 2–30 characters.'
     }
@@ -338,7 +342,7 @@ export function MasterManagementPage() {
     try {
       const isAutoCode =
         tab === 'ACADEMIC' &&
-        (formSubType === 'GRADE' || formSubType === 'SUBJECT' || formSubType === 'SUBJECT_CATEGORY' || formSubType === 'SUBJECT_TYPE')
+        (formSubType === 'GRADE' || formSubType === 'SUBJECT' || formSubType === 'SUBJECT_CATEGORY' || formSubType === 'SUBJECT_TYPE' || formSubType === 'CONTENT_CATEGORY' || formSubType === 'CONTENT_TYPE')
       await apiPost(`${TAB_API_BASE[tab]}/save`, {
         id: editingId,
         subType: formSubType,
@@ -887,7 +891,7 @@ export function MasterManagementPage() {
 
                 {!(
                   tab === 'ACADEMIC' &&
-                  (formSubType === 'GRADE' || formSubType === 'SUBJECT' || formSubType === 'SUBJECT_CATEGORY' || formSubType === 'SUBJECT_TYPE')
+                  (formSubType === 'GRADE' || formSubType === 'SUBJECT' || formSubType === 'SUBJECT_CATEGORY' || formSubType === 'SUBJECT_TYPE' || formSubType === 'CONTENT_CATEGORY' || formSubType === 'CONTENT_TYPE')
                 ) && (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
@@ -976,7 +980,11 @@ export function MasterManagementPage() {
                     placeholder={
                       formSubType === 'GRADE'
                         ? 'e.g. Class X'
-                        : formSubType === 'SUBJECT_TYPE'
+                        : formSubType === 'CONTENT_CATEGORY'
+                          ? 'e.g. Textual & Notes, Visual & Video'
+                          : formSubType === 'CONTENT_TYPE'
+                            ? 'e.g. PDF Document, Video, Audio, E-Book'
+                            : formSubType === 'SUBJECT_TYPE'
                           ? 'e.g. Compulsory, Optional, Elective'
                           : formSubType === 'SUBJECT_CATEGORY'
                           ? 'e.g. Language, Academic, Skill-Based'
