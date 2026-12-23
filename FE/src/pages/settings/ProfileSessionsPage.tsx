@@ -1,0 +1,251 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { KeyRound, Laptop, ShieldCheck, Trash2, User } from 'lucide-react'
+import { UiCard } from '../../components/ui/primitives'
+import { LANGUAGES, LANGUAGE_LABELS, t } from '../../i18n/translations'
+import {
+  changePasswordAuth,
+  fetchSessionsApi,
+  revokeSessionApi,
+  updateProfileApi,
+  type ActiveSessionItem,
+} from '../../services/authClient'
+import { useAppStore } from '../../store/useAppStore'
+import type { LanguageCode } from '../../types/gov'
+
+export function ProfileSessionsPage() {
+  const authUser = useAppStore((s) => s.authUser)
+  const setAuthUser = useAppStore((s) => s.setAuthUser)
+  const language = useAppStore((s) => s.language)
+  const setLanguage = useAppStore((s) => s.setLanguage)
+  const notify = useAppStore((s) => s.notify)
+
+  const initialParts = (authUser?.displayName ?? '').trim().split(/\s+/)
+  const [firstName, setFirstName] = useState(initialParts[0] || 'SIOS')
+  const [lastName, setLastName] = useState(initialParts.slice(1).join(' ') || 'User')
+  const [prefLang, setPrefLang] = useState<LanguageCode>(language)
+  const [savingProfile, setSavingProfile] = useState(false)
+
+  const [sessions, setSessions] = useState<ActiveSessionItem[]>([])
+  const [loadingSessions, setLoadingSessions] = useState(false)
+
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [savingPwd, setSavingPwd] = useState(false)
+
+  const loadSessions = useCallback(async () => {
+    if (!authUser) return
+    setLoadingSessions(true)
+    try {
+      const list = await fetchSessionsApi()
+      setSessions(list)
+    } catch {
+      setSessions([])
+    } finally {
+      setLoadingSessions(false)
+    }
+  }, [authUser])
+
+  useEffect(() => {
+    void loadSessions()
+  }, [loadSessions])
+
+  const handleSaveProfile = async (e: FormEvent) => {
+    e.preventDefault()
+    setSavingProfile(true)
+    try {
+      if (authUser) {
+        const updated = await updateProfileApi({ firstName, lastName, language: prefLang })
+        setAuthUser({ ...authUser, ...updated })
+      }
+      setLanguage(prefLang)
+      notify(t(prefLang, 'sios004.profileSaved'))
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to save profile')
+    } finally {
+      setSavingProfile(false)
+    }
+  }
+
+  const handleRevokeSession = async (sessionId: string) => {
+    try {
+      await revokeSessionApi(sessionId)
+      setSessions((prev) => prev.filter((s) => s.id !== sessionId))
+      notify(t(language, 'sios004.sessionRevoked'))
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to revoke session')
+    }
+  }
+
+  const handleChangePassword = async (e: FormEvent) => {
+    e.preventDefault()
+    setSavingPwd(true)
+    try {
+      const updated = await changePasswordAuth(currentPassword, newPassword)
+      if (authUser) setAuthUser({ ...authUser, ...updated })
+      setCurrentPassword('')
+      setNewPassword('')
+      notify(t(language, 'sios004.passwordUpdated'))
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to update password')
+    } finally {
+      setSavingPwd(false)
+    }
+  }
+
+  return (
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <UiCard>
+        <div className="mb-4 flex items-start gap-2.5">
+          <User className="mt-0.5 h-5 w-5 text-[#006d71]" />
+          <div>
+            <h3 className="text-base font-bold text-slate-900">{t(language, 'sios004.profileTitle')}</h3>
+            <p className="text-xs text-slate-500">{t(language, 'sios004.profileSubtitle')}</p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveProfile} className="space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="block text-xs font-semibold text-slate-700">
+              {t(language, 'sios004.firstName')}
+              <input
+                required
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block text-xs font-semibold text-slate-700">
+              {t(language, 'sios004.lastName')}
+              <input
+                required
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </label>
+          </div>
+
+          <label className="block text-xs font-semibold text-slate-700">
+            {t(language, 'sios004.preferredLanguage')}
+            <select
+              value={prefLang}
+              onChange={(e) => setPrefLang(e.target.value as LanguageCode)}
+              className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              {LANGUAGES.map((code) => (
+                <option key={code} value={code}>
+                  {LANGUAGE_LABELS[code]}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {authUser?.roleCodes && authUser.roleCodes.length > 0 && (
+            <div className="rounded-lg bg-slate-50 p-3">
+              <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase text-slate-500">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#006d71]" />
+                Assigned Roles
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {authUser.roleCodes.map((rc) => (
+                  <span key={rc} className="rounded bg-[#eef7f6] px-2 py-0.5 text-xs font-semibold text-[#00575a]">
+                    {rc}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={savingProfile}
+            className="min-h-[44px] w-full rounded-lg bg-[#006d71] px-4 py-2 text-sm font-semibold text-white hover:bg-[#00575a] disabled:opacity-50 sm:w-auto"
+          >
+            {t(language, 'sios004.saveProfile')}
+          </button>
+        </form>
+      </UiCard>
+
+      <div className="space-y-4">
+        <UiCard>
+          <div className="mb-3 flex items-start gap-2.5">
+            <Laptop className="mt-0.5 h-5 w-5 text-[#006d71]" />
+            <div>
+              <h3 className="text-base font-bold text-slate-900">{t(language, 'sios004.sessionsTitle')}</h3>
+              <p className="text-xs text-slate-500">{t(language, 'sios004.sessionsSubtitle')}</p>
+            </div>
+          </div>
+
+          {!authUser ? (
+            <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+              Sign in via <code>/auth/login</code> to view and revoke active database sessions.
+            </div>
+          ) : loadingSessions ? (
+            <div className="py-4 text-center text-xs text-slate-500">Loading active sessions...</div>
+          ) : (
+            <div className="space-y-2">
+              {sessions.map((s) => (
+                <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-xs font-semibold text-slate-900">{s.userAgent}</div>
+                    <div className="text-[11px] text-slate-500">
+                      {s.ipAddress} · {new Date(s.createdAt).toLocaleString()}
+                    </div>
+                  </div>
+                  {s.isCurrent ? (
+                    <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
+                      {t(language, 'sios004.currentDevice')}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleRevokeSession(s.id)}
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      {t(language, 'sios004.revokeSession')}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </UiCard>
+
+        {authUser && (
+          <UiCard>
+            <div className="mb-3 flex items-center gap-2">
+              <KeyRound className="h-4 w-4 text-[#006d71]" />
+              <h3 className="text-base font-bold text-slate-900">{t(language, 'sios004.changePasswordTitle')}</h3>
+            </div>
+            <form onSubmit={handleChangePassword} className="space-y-3">
+              <input
+                required
+                type="password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder={t(language, 'sios004.currentPassword')}
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+              <input
+                required
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder={t(language, 'sios004.newPassword')}
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+              <button
+                type="submit"
+                disabled={savingPwd}
+                className="min-h-[44px] w-full rounded-lg bg-[#006d71] px-4 py-2 text-sm font-semibold text-white hover:bg-[#00575a] disabled:opacity-50 sm:w-auto"
+              >
+                {t(language, 'sios004.updatePassword')}
+              </button>
+            </form>
+          </UiCard>
+        )}
+      </div>
+    </div>
+  )
+}

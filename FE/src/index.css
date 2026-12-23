@@ -1,0 +1,124 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    font-family: 'DM Sans', sans-serif;
+    color: #173f4a;
+    background: #f6faf9;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-optical-sizing: auto;
+    font-weight: 400;
+    --ocean: #087ea4;
+    --teal: #00bfa6;
+    --deep: #102e3a;
+    --ink: #173f4a;
+    --muted: #82979a;
+    --line: #e5eeec;
+    --mist: #f6faf9;
+    --white: #fff;
+    --lime: #a3e635;
+    --heading: 'Manrope', sans-serif;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    min-width: 320px;
+    min-height: 100vh;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+
+  button {
+    cursor: pointer;
+    border: 0;
+    background: none;
+    color: inherit;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 3px solid #38bdf899;
+    outline-offset: 2px;
+  }
+
+  a {
+    color: inherit;
+  }
+
+  ::selection {
+    background: #b8eee4;
+    color: #103b46;
+  }
+
+  #root {
+    min-height: 100vh;
+  }
+}
+
+@media (min-width: 1024px) {
+  html {
+    zoom: 1.28;
+  }
+
+  body,
+  #root {
+    min-height: calc(100vh / 1.28);
+  }
+
+  .sios-modal-card {
+    max-height: min(calc(82vh / 1.28), 520px);
+    width: min(calc(90vw / 1.28), 760px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  .sidebar,
+  .topbar,
+  .app-footer,
+  .no-print {
+    display: none !important;
+  }
+  .app-shell,
+  .main-column,
+  .page-content {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #fff !important;
+  }
+  .a4-print-sheet {
+    box-shadow: none !important;
+    border: 0 !important;
+    margin: 0 !important;
+    padding: 12mm !important;
+    width: 100% !important;
+  }
+}

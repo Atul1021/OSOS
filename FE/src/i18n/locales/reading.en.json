@@ -1,0 +1,16 @@
+{
+  "earth-orf": {
+    "title": "Earth’s movement (science reading)",
+    "grade": "Grade 5 · Science",
+    "text": "Earth spins on its tilted axis once every twenty four hours causing day and night across the world",
+    "sampleAsr": "Earth spin on its tilted axis once every twenty four hour causing day and night across the world",
+    "humanGold": "Earth spin on its tilted axis once every twenty four hours causing day and night across the world"
+  },
+  "river-orf": {
+    "title": "The river and the rain (reading passage)",
+    "grade": "Grade 4 · Reading",
+    "text": "The small river flows down the green hill and brings fresh water to every village in the valley",
+    "sampleAsr": "The small river flow down the green hill and bring fresh water to every village in valley",
+    "humanGold": "The small river flows down the green hill and bring fresh water to every village in valley"
+  }
+}

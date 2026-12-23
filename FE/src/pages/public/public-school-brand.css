@@ -1,0 +1,58 @@
+.public-school-brand {
+  display: flex;
+  flex: 0 1 auto;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 0.375rem;
+  color: #231f20;
+  text-decoration: none;
+}
+
+.public-school-brand-seal {
+  display: block;
+  width: clamp(2.125rem, 3.8vw, 3.25rem);
+  height: auto;
+  flex: 0 0 auto;
+}
+
+.public-school-brand-wordmark,
+.public-school-brand-names {
+  width: clamp(7.5rem, 14vw, 12rem);
+  min-width: 0;
+}
+
+.public-school-brand-wordmark {
+  display: block;
+  height: auto;
+}
+
+.public-school-brand-names {
+  display: grid;
+  gap: 0.125rem;
+  font-size: clamp(0.75rem, 1.4vw, 0.9375rem);
+  line-height: 1.2;
+}
+
+.public-school-brand-names span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.public-school-brand-names span[lang='or'] {
+  font-weight: 700;
+}
+
+.public-school-brand:focus-visible {
+  outline: 2px solid #087ea4;
+  outline-offset: 3px;
+}
+
+@media (max-width: 700px) {
+  .public-school-brand-wordmark,
+  .public-school-brand-names {
+    width: clamp(8.25rem, 42vw, 10.5rem);
+  }
+}

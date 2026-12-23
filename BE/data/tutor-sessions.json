@@ -1,0 +1,693 @@
+{
+  "water-cycle::Water Cycle": {
+    "chapterId": "water-cycle",
+    "subject": "Science",
+    "chapter": "Water Cycle & Weather",
+    "currentTopic": "Water Cycle",
+    "progress": 44,
+    "language": "EN",
+    "messages": [
+      {
+        "id": "msg-1796370709186",
+        "role": "ai",
+        "text": "We are studying Science → Water Cycle & Weather → \"Water Cycle\". Ask any question and I will teach it step-by-step on the Smart Visual Whiteboard!",
+        "createdAt": "2026-12-04T07:51:49.186Z"
+      },
+      {
+        "id": "msg-u-1796370709186",
+        "role": "student",
+        "text": "How does rain form in the water cycle?",
+        "createdAt": "2026-12-04T07:51:49.186Z"
+      },
+      {
+        "id": "msg-a-1796370711948",
+        "role": "ai",
+        "text": "Hello! As Shikshiva AI, your Lesson Director, let's explore how rain forms in the wonderful water cycle. When water from oceans and rivers gets heated by the sun, it turns into invisible water vapor and rises into the sky through evaporation. As this vapor goes higher, it cools down and turns back into tiny water droplets through condensation, forming clouds! When these droplets get too heavy to stay in the air, they fall back down to Earth as precipitation, or rain. Let's look at the hydrological stages on the board!",
+        "createdAt": "2026-12-04T07:51:51.947Z"
+      }
+    ],
+    "whiteboard": {
+      "title": "Formation of Rain in the Water Cycle",
+      "currentConcept": "Water Cycle - Evaporation, Condensation, and Precipitation",
+      "scenes": [
+        {
+          "id": "scene-water-cycle-1",
+          "sceneTitle": "Hydrological Stages",
+          "learningObjective": "Understand how evaporation, condensation, and precipitation lead to rain formation.",
+          "renderer": "illustrated-scene",
+          "narration": "Water evaporates from the surface, rises, cools into clouds via condensation, and falls as rain through precipitation.",
+          "shortExplanation": "The continuous movement of water on, above, and below the surface of the Earth.",
+          "highlightTarget": {
+            "id": "lbl-condensation",
+            "label": "Condensation in Clouds",
+            "xPct": 50,
+            "yPct": 30
+          },
+          "visualData": {
+            "sceneKey": "water-cycle",
+            "caption": "Stages of the Hydrological Water Cycle",
+            "labels": [
+              {
+                "id": "lbl-evaporation",
+                "text": "Evaporation",
+                "xPct": 20,
+                "yPct": 80
+              },
+              {
+                "id": "lbl-condensation",
+                "text": "Condensation",
+                "xPct": 50,
+                "yPct": 30
+              },
+              {
+                "id": "lbl-precipitation",
+                "text": "Precipitation (Rain)",
+                "xPct": 80,
+                "yPct": 60
+              }
+            ]
+          }
+        }
+      ],
+      "understandingCheck": {
+        "question": "What process causes water vapor in the clouds to turn into liquid water droplets that eventually fall as rain?",
+        "options": [
+          "Evaporation",
+          "Condensation",
+          "Transpiration"
+        ],
+        "correctIndex": 1,
+        "explanation": "Condensation is the process where water vapor cools and changes back into liquid water, forming clouds and eventually rain."
+      },
+      "miniGame": {
+        "type": "order-steps",
+        "title": "Order the Rain Formation Steps",
+        "prompt": "Put the stages of rain formation in the correct chronological order.",
+        "data": {
+          "steps": [
+            "Water heats up and evaporates into the air",
+            "Water vapor rises and cools to form clouds (Condensation)",
+            "Water droplets become heavy and fall as rain (Precipitation)"
+          ]
+        }
+      },
+      "updatedAt": "2026-12-04T07:51:51.947Z"
+    }
+  },
+  "linear-equations::Solving Linear Equations": {
+    "chapterId": "linear-equations",
+    "subject": "Mathematics",
+    "chapter": "Linear Equations & Geometry",
+    "currentTopic": "Solving Linear Equations",
+    "progress": 54,
+    "language": "EN",
+    "messages": [
+      {
+        "id": "msg-1796370711985",
+        "role": "ai",
+        "text": "We are studying Mathematics → Linear Equations & Geometry → \"Solving Linear Equations\". Ask any question and I will teach it step-by-step on the Smart Visual Whiteboard!",
+        "createdAt": "2026-12-04T07:51:51.985Z"
+      },
+      {
+        "id": "msg-u-1796370711985",
+        "role": "student",
+        "text": "How do I solve 3x + 5 = 20?",
+        "createdAt": "2026-12-04T07:51:51.985Z"
+      },
+      {
+        "id": "msg-a-1796370714187",
+        "role": "ai",
+        "text": "To solve the linear equation 3x + 5 = 20, we need to isolate the variable x. Let's break it down step-by-step using our equation workspace!",
+        "createdAt": "2026-12-04T07:51:54.186Z"
+      }
+    ],
+    "whiteboard": {
+      "title": "Solving Linear Equations: 3x + 5 = 20",
+      "currentConcept": "Isolating the Variable",
+      "scenes": [
+        {
+          "id": "scene-1",
+          "sceneTitle": "Step-by-Step Solution",
+          "learningObjective": "Learn how to isolate the term with x and solve for x.",
+          "renderer": "equation-workspace",
+          "narration": "First, subtract 5 from both sides of the equation to get 3x = 15. Then, divide both sides by 3 to find x = 5.",
+          "shortExplanation": "Isolate x by performing inverse operations.",
+          "highlightTarget": {
+            "id": "step-2",
+            "label": "x = 5",
+            "xPct": 50,
+            "yPct": 50
+          },
+          "visualData": {
+            "equation": "3x + 5 = 20",
+            "steps": [
+              {
+                "id": "step-1",
+                "expression": "3x = 20 - 5",
+                "note": "Subtract 5 from both sides"
+              },
+              {
+                "id": "step-2",
+                "expression": "3x = 15",
+                "note": "Simplify the right side"
+              },
+              {
+                "id": "step-3",
+                "expression": "x = 15 / 3",
+                "note": "Divide both sides by 3"
+              },
+              {
+                "id": "step-4",
+                "expression": "x = 5",
+                "note": "Final solution"
+              }
+            ]
+          }
+        }
+      ],
+      "understandingCheck": {
+        "question": "What is the first step to solve 3x + 5 = 20?",
+        "options": [
+          "Subtract 5 from both sides",
+          "Divide both sides by 3",
+          "Add 5 to both sides"
+        ],
+        "correctIndex": 0,
+        "explanation": "To isolate the term with x, we first undo the addition of 5 by subtracting 5 from both sides."
+      },
+      "miniGame": {
+        "type": "order-steps",
+        "title": "Order the Steps",
+        "prompt": "Arrange the steps to solve 3x + 5 = 20 in the correct chronological order.",
+        "data": {
+          "steps": [
+            "Write the original equation: 3x + 5 = 20",
+            "Subtract 5 from both sides to get 3x = 15",
+            "Divide both sides by 3 to get x = 5"
+          ]
+        }
+      },
+      "updatedAt": "2026-12-04T07:51:54.186Z"
+    }
+  },
+  "hindi-vyakaran::संज्ञा और सर्वनाम": {
+    "chapterId": "hindi-vyakaran",
+    "subject": "Hindi",
+    "chapter": "हिंदी व्याकरण",
+    "currentTopic": "संज्ञा और सर्वनाम",
+    "progress": 59,
+    "language": "HI",
+    "messages": [
+      {
+        "id": "msg-1796370714270",
+        "role": "ai",
+        "text": "We are studying Hindi → हिंदी व्याकरण → \"संज्ञा और सर्वनाम\". Ask any question and I will teach it step-by-step on the Smart Visual Whiteboard!",
+        "createdAt": "2026-12-04T07:51:54.270Z"
+      },
+      {
+        "id": "msg-u-1796370714270",
+        "role": "student",
+        "text": "संज्ञा और सर्वनाम में क्या अंतर है?",
+        "createdAt": "2026-12-04T07:51:54.270Z"
+      },
+      {
+        "id": "msg-a-1796370717552",
+        "role": "ai",
+        "text": "नमस्ते! संज्ञा और सर्वनाम में मुख्य अंतर यह है कि किसी व्यक्ति, वस्तु, स्थान या भाव के नाम को 'संज्ञा' कहते हैं, जबकि संज्ञा के स्थान पर प्रयोग होने वाले शब्दों को 'सर्वनाम' कहते हैं। आइए इसे एक तुलनात्मक तालिका से समझें।",
+        "createdAt": "2026-12-04T07:51:57.551Z"
+      }
+    ],
+    "whiteboard": {
+      "title": "संज्ञा और सर्वनाम में अंतर",
+      "currentConcept": "संज्ञा और सर्वनाम की तुलना",
+      "scenes": [
+        {
+          "id": "scene-sangya-sarvanam",
+          "sceneTitle": "संज्ञा बनाम सर्वनाम",
+          "learningObjective": "संज्ञा और सर्वनाम की परिभाषा और अंतर को समझना",
+          "renderer": "comparison-board",
+          "narration": "संज्ञा किसी का नाम होती है, और सर्वनाम उस नाम की जगह काम आता है।",
+          "shortExplanation": "संज्ञा नाम है, सर्वनाम उसका विकल्प है।",
+          "highlightTarget": {
+            "id": "row-1",
+            "label": "परिभाषा",
+            "xPct": 50,
+            "yPct": 30
+          },
+          "visualData": {
+            "leftTitle": "संज्ञा (Noun)",
+            "rightTitle": "सर्वनाम (Pronoun)",
+            "rows": [
+              {
+                "id": "row-1",
+                "aspect": "अर्थ",
+                "left": "किसी व्यक्ति, वस्तु, स्थान या भाव का नाम",
+                "right": "संज्ञा के स्थान पर प्रयुक्त होने वाला शब्द"
+              },
+              {
+                "id": "row-2",
+                "aspect": "उदाहरण",
+                "left": "राम, किताब, दिल्ली, ईमानदारी",
+                "right": "वह, यह, तुम, वे, हम"
+              },
+              {
+                "id": "row-3",
+                "aspect": "वाक्य प्रयोग",
+                "left": "'राम' बाजार गया।",
+                "right": "'वह' बाजार गया।"
+              }
+            ]
+          }
+        }
+      ],
+      "understandingCheck": {
+        "question": "वाक्य 'मोहन खेल रहा है, वह खुश है' में 'वह' क्या है?",
+        "options": [
+          "संज्ञा",
+          "सर्वनाम",
+          "विशेषण"
+        ],
+        "correctIndex": 1,
+        "explanation": "'वह' शब्द मोहन (संज्ञा) के स्थान पर प्रयोग हुआ है, इसलिए यह सर्वनाम है।"
+      },
+      "miniGame": {
+        "type": "match-pairs",
+        "title": "पहचानिए: संज्ञा या सर्वनाम",
+        "prompt": "सही मिलान करें कि कौन सा शब्द संज्ञा है और कौन सा सर्वनाम।",
+        "data": {
+          "pairs": [
+            {
+              "left": "किताब",
+              "right": "संज्ञा"
+            },
+            {
+              "left": "तुम",
+              "right": "सर्वनाम"
+            },
+            {
+              "left": "भारत",
+              "right": "संज्ञा"
+            },
+            {
+              "left": "वे",
+              "right": "सर्वनाम"
+            }
+          ]
+        }
+      },
+      "updatedAt": "2026-12-04T07:51:57.551Z"
+    }
+  },
+  "india-rivers::Rivers of India": {
+    "chapterId": "india-rivers",
+    "subject": "Geography",
+    "chapter": "Physical Geography of India",
+    "currentTopic": "Rivers of India",
+    "progress": 54,
+    "language": "EN",
+    "messages": [
+      {
+        "id": "msg-1796370717582",
+        "role": "ai",
+        "text": "We are studying Geography → Physical Geography of India → \"Rivers of India\". Ask any question and I will teach it step-by-step on the Smart Visual Whiteboard!",
+        "createdAt": "2026-12-04T07:51:57.582Z"
+      },
+      {
+        "id": "msg-u-1796370717582",
+        "role": "student",
+        "text": "Which are the major Himalayan rivers in India?",
+        "createdAt": "2026-12-04T07:51:57.582Z"
+      },
+      {
+        "id": "msg-a-1796370719933",
+        "role": "ai",
+        "text": "The major Himalayan rivers in India are the Indus, the Ganga, and the Brahmaputra. These rivers originate from snowy mountain regions, flow year-round, and form extensive fertile plains. Let's examine their locations and major basins on the map!",
+        "createdAt": "2026-12-04T07:51:59.932Z"
+      }
+    ],
+    "whiteboard": {
+      "title": "Major Himalayan Rivers of India",
+      "currentConcept": "Himalayan River Systems",
+      "scenes": [
+        {
+          "id": "scene-himalayan-rivers",
+          "sceneTitle": "Major River Basins of India",
+          "learningObjective": "Identify the primary Himalayan river systems and their geographical spread across northern India.",
+          "renderer": "geography-map",
+          "narration": "The Ganga, Brahmaputra, and Indus form the three major Himalayan river systems in India, originating from high altitude glaciers and sustaining millions downstream.",
+          "shortExplanation": "Himalayan rivers are perennial, meaning they flow throughout the year fed by melting snow and monsoon rains.",
+          "highlightTarget": {
+            "id": "ganga-basin",
+            "label": "Ganga Basin",
+            "xPct": 50,
+            "yPct": 40
+          },
+          "visualData": {
+            "region": "India",
+            "features": [
+              {
+                "id": "indus",
+                "name": "Indus River System",
+                "category": "River",
+                "detail": "Flows northwest into Pakistan, with major tributaries like Jhelum, Chenab, Ravi, Beas, and Sutlej.",
+                "xPct": 25,
+                "yPct": 25
+              },
+              {
+                "id": "ganga",
+                "name": "Ganga River System",
+                "category": "River",
+                "detail": "The largest river basin in India, flowing across northern plains into the Bay of Bengal.",
+                "xPct": 52,
+                "yPct": 42
+              },
+              {
+                "id": "brahmaputra",
+                "name": "Brahmaputra River System",
+                "category": "River",
+                "detail": "Originates in Tibet as Tsangpo, enters India through Arunachal Pradesh, and joins the Ganga in Bangladesh.",
+                "xPct": 78,
+                "yPct": 35
+              }
+            ]
+          }
+        }
+      ],
+      "understandingCheck": {
+        "question": "Which of the following is a major Himalayan river system in India?",
+        "options": [
+          "Godavari",
+          "Ganga",
+          "Kaveri"
+        ],
+        "correctIndex": 1,
+        "explanation": "The Ganga is one of the three major Himalayan river systems in India, alongside the Indus and Brahmaputra."
+      },
+      "miniGame": {
+        "type": "fill-gap",
+        "title": "Himalayan Rivers Quick Check",
+        "prompt": "Fill in the blank with the correct Himalayan river system.",
+        "data": {
+          "sentenceWithBlank": "The ________ river system has the largest basin in India.",
+          "answer": "Ganga",
+          "choices": [
+            "Godavari",
+            "Ganga",
+            "Kaveri"
+          ]
+        }
+      },
+      "updatedAt": "2026-12-04T07:51:59.932Z"
+    }
+  },
+  "fractions::Equivalent Fractions": {
+    "chapterId": "fractions",
+    "subject": "Mathematics",
+    "chapter": "Fractions & Decimals",
+    "currentTopic": "Equivalent Fractions",
+    "progress": 100,
+    "language": "EN",
+    "messages": [
+      {
+        "id": "msg-1796370846576",
+        "role": "ai",
+        "text": "We are studying Mathematics → Fractions & Decimals → \"Equivalent Fractions\". Ask any question and I will teach it step-by-step on the Smart Visual Whiteboard!",
+        "createdAt": "2026-12-04T07:54:06.576Z"
+      },
+      {
+        "id": "msg-u-1796370866661",
+        "role": "student",
+        "text": "give me some sums on this chapter",
+        "createdAt": "2026-12-04T07:54:26.661Z"
+      },
+      {
+        "id": "msg-a-1796370871345",
+        "role": "ai",
+        "text": "Here are some practice sums on Equivalent Fractions! Let us start by finding an equivalent fraction for 1/2 by multiplying both the numerator and denominator by 2.",
+        "createdAt": "2026-12-04T07:54:31.344Z"
+      },
+      {
+        "id": "msg-u-1796370885386",
+        "role": "student",
+        "text": "giove me some problems",
+        "createdAt": "2026-12-04T07:54:45.386Z"
+      },
+      {
+        "id": "msg-a-1796370888076",
+        "role": "ai",
+        "text": "Let's explore \"Equivalent Fractions\" visually! Look at the Fraction Builder on the board — notice how equal parts make up one whole.",
+        "createdAt": "2026-12-04T07:54:48.075Z"
+      },
+      {
+        "id": "msg-u-1796370899150",
+        "role": "student",
+        "text": "give me some problems",
+        "createdAt": "2026-12-04T07:54:59.150Z"
+      },
+      {
+        "id": "msg-a-1796370901842",
+        "role": "ai",
+        "text": "Here is a practice problem for you to solve! Find an equivalent fraction for 1/3 by multiplying both the numerator and the denominator by 3.",
+        "createdAt": "2026-12-04T07:55:01.841Z"
+      },
+      {
+        "id": "msg-u-1796370919917",
+        "role": "student",
+        "text": "Quiz me",
+        "createdAt": "2026-12-04T07:55:19.917Z"
+      },
+      {
+        "id": "msg-a-1796370923382",
+        "role": "ai",
+        "text": "Ready for a quiz on Equivalent Fractions? Let us test your skills with this quick challenge!",
+        "createdAt": "2026-12-04T07:55:23.381Z"
+      },
+      {
+        "id": "msg-u-1796370927989",
+        "role": "student",
+        "text": "yes",
+        "createdAt": "2026-12-04T07:55:27.989Z"
+      },
+      {
+        "id": "msg-a-1796370928705",
+        "role": "ai",
+        "text": "Let's explore \"Equivalent Fractions\" visually! Look at the Fraction Builder on the board — notice how equal parts make up one whole.",
+        "createdAt": "2026-12-04T07:55:28.704Z"
+      },
+      {
+        "id": "msg-u-1796370964342",
+        "role": "student",
+        "text": "Quiz me",
+        "createdAt": "2026-12-04T07:56:04.342Z"
+      },
+      {
+        "id": "msg-a-1796370970269",
+        "role": "ai",
+        "text": "Let's explore \"Equivalent Fractions\" visually! Look at the Fraction Builder on the board — notice how equal parts make up one whole.",
+        "createdAt": "2026-12-04T07:56:10.268Z"
+      },
+      {
+        "id": "msg-u-1796373832197",
+        "role": "student",
+        "text": "give me some problems",
+        "createdAt": "2026-12-04T08:43:52.197Z"
+      },
+      {
+        "id": "msg-a-1796373844830",
+        "role": "ai",
+        "text": "Here are some practice problems on Equivalent Fractions to test your skills!",
+        "createdAt": "2026-12-04T08:44:04.829Z"
+      }
+    ],
+    "whiteboard": {
+      "title": "Equivalent Fractions Practice",
+      "currentConcept": "Equivalent Fractions",
+      "scenes": [
+        {
+          "id": "scene-1",
+          "sceneTitle": "Fraction Practice",
+          "learningObjective": "Solve equivalent fraction problems using visual models.",
+          "renderer": "fraction-builder",
+          "narration": "Let us practice finding equivalent fractions by examining parts of a whole.",
+          "shortExplanation": "Find the equivalent fraction by adjusting the numerator and denominator proportionally.",
+          "highlightTarget": {
+            "id": "target-1",
+            "label": "1/2",
+            "xPct": 50,
+            "yPct": 50
+          },
+          "visualData": {
+            "numerator": 1,
+            "denominator": 2,
+            "compareNumerator": 2,
+            "compareDenominator": 4,
+            "note": "1/2 is equal to 2/4"
+          }
+        }
+      ],
+      "understandingCheck": {
+        "question": "Which fraction is equivalent to 1/3?",
+        "options": [
+          "2/6",
+          "1/4",
+          "3/4"
+        ],
+        "correctIndex": 0,
+        "explanation": "Multiplying both the numerator and denominator of 1/3 by 2 gives 2/6."
+      },
+      "miniGame": {
+        "type": "fraction-builder",
+        "title": "Build Equivalent Fractions",
+        "prompt": "Create a fraction equivalent to 1/2 by setting the numerator and denominator.",
+        "data": {
+          "numerator": 2,
+          "denominator": 4
+        }
+      },
+      "updatedAt": "2026-12-04T08:44:04.829Z"
+    }
+  },
+  "earths-movement::Earth's Axis and Rotation": {
+    "chapterId": "earths-movement",
+    "subject": "Science",
+    "chapter": "Earth's movement",
+    "currentTopic": "Earth's Axis and Rotation",
+    "progress": 35,
+    "language": "EN",
+    "messages": [
+      {
+        "id": "msg-1796376178624",
+        "role": "ai",
+        "text": "We are studying Science → Earth's movement → “Earth's Axis and Rotation”. Ask a question to explore it on the whiteboard.",
+        "createdAt": "2026-12-04T09:22:58.624Z"
+      },
+      {
+        "id": "msg-u-1796381186895",
+        "role": "student",
+        "text": "Explain simply",
+        "createdAt": "2026-12-04T10:46:26.895Z"
+      },
+      {
+        "id": "msg-a-1796381200873",
+        "role": "ai",
+        "text": "Let’s explore “Explain simply”. Follow the whiteboard step by step.",
+        "createdAt": "2026-12-04T10:46:40.872Z"
+      },
+      {
+        "id": "msg-u-1796381339483",
+        "role": "student",
+        "text": "Open simulation",
+        "createdAt": "2026-12-04T10:48:59.483Z"
+      },
+      {
+        "id": "msg-a-1796381342022",
+        "role": "ai",
+        "text": "Here is the interactive simulation of Earth's rotation on its axis. Notice how it spins on a tilted 23.5-degree angle, creating day and night as different parts face the Sun!",
+        "createdAt": "2026-12-04T10:49:02.021Z"
+      }
+    ],
+    "whiteboard": {
+      "title": "Earth's Axis and Rotation Simulation",
+      "currentConcept": "Earth's Axis and Rotation",
+      "scenes": [
+        {
+          "id": "scene-earth-rot-1",
+          "sceneTitle": "Earth's 23.5° Axial Tilt & Rotation",
+          "learningObjective": "Observe how Earth spins on its imaginary axis and how the 23.5-degree tilt affects sunlight distribution.",
+          "renderer": "illustrated-scene",
+          "narration": "Earth rotates on an imaginary line called its axis, which is tilted at an angle of 23.5 degrees. This full rotation takes 24 hours.",
+          "shortExplanation": "Earth spins from west to east on its tilted axis, completing one full turn every 24 hours.",
+          "highlightTarget": {
+            "id": "label-tilt",
+            "label": "23.5° Tilt",
+            "xPct": 50,
+            "yPct": 30
+          },
+          "visualData": {
+            "sceneKey": "earth-rotation",
+            "caption": "Earth spinning on its tilted axis relative to the Sun",
+            "labels": [
+              {
+                "id": "label-axis",
+                "text": "Axis of Rotation",
+                "xPct": 50,
+                "yPct": 15
+              },
+              {
+                "id": "label-tilt",
+                "text": "23.5° Tilt",
+                "xPct": 58,
+                "yPct": 35
+              },
+              {
+                "id": "label-equator",
+                "text": "Equator",
+                "xPct": 50,
+                "yPct": 55
+              }
+            ]
+          }
+        }
+      ],
+      "understandingCheck": {
+        "question": "What is the angle of Earth's axial tilt?",
+        "options": [
+          "0 degrees",
+          "23.5 degrees",
+          "90 degrees"
+        ],
+        "correctIndex": 1,
+        "explanation": "Earth's axis is tilted at an angle of 23.5 degrees relative to its orbital plane."
+      },
+      "miniGame": {
+        "type": "fill-gap",
+        "title": "Complete the Fact",
+        "prompt": "Fill in the missing word about Earth's movement.",
+        "data": {
+          "sentenceWithBlank": "Earth completes one full rotation on its axis every _____ hours.",
+          "answer": "24",
+          "choices": [
+            "12",
+            "24",
+            "365"
+          ]
+        }
+      },
+      "updatedAt": "2026-12-04T10:49:02.021Z"
+    }
+  },
+  "earths-movement::Earth's Axis and Rotation::OR": {
+    "chapterId": "earths-movement",
+    "subject": "Science",
+    "chapter": "Earth's movement",
+    "currentTopic": "Earth's Axis and Rotation",
+    "progress": 27,
+    "language": "OR",
+    "messages": [
+      {
+        "id": "msg-1796380014800",
+        "role": "ai",
+        "text": "ଆମେ Science → Earth's movement → “Earth's Axis and Rotation” ପଢ଼ୁଛୁ। ହ୍ୱାଇଟ୍‌ବୋର୍ଡରେ ବୁଝିବା ପାଇଁ ପ୍ରଶ୍ନ ପଚାରନ୍ତୁ।",
+        "createdAt": "2026-12-04T10:26:54.800Z"
+      }
+    ],
+    "whiteboard": null
+  },
+  "earths-movement::Earth's Axis and Rotation::HI": {
+    "chapterId": "earths-movement",
+    "subject": "Science",
+    "chapter": "Earth's movement",
+    "currentTopic": "Earth's Axis and Rotation",
+    "progress": 27,
+    "language": "HI",
+    "messages": [
+      {
+        "id": "msg-1796380224723",
+        "role": "ai",
+        "text": "हम विज्ञान → पृथ्वी की गति → “पृथ्वी का अक्ष और घूर्णन” पढ़ रहे हैं। व्हाइटबोर्ड पर समझने के लिए प्रश्न पूछें।",
+        "createdAt": "2026-12-04T10:30:24.723Z"
+      }
+    ],
+    "whiteboard": null
+  }
+}
