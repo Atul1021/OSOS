@@ -4,6 +4,7 @@ import { useAppStore } from '../../store/useAppStore'
 export const SIDEBAR_PERMISSION_MAP: Record<string, string> = {
   'User Management': 'users:view',
   'Role Management': 'roles:view',
+  'Role Hierarchy': 'roles:view',
   'Master Management': 'masters:view',
   'Registration Management': 'registration:view',
   'SMS Management': 'sms:view',
@@ -22,6 +23,7 @@ export const SIDEBAR_PERMISSION_MAP: Record<string, string> = {
   'Grievance Management': 'grievances:view',
   'Field Monitoring': 'monitoring:view',
   'Circular Management': 'circulars:view',
+  'Notifications & Broadcasts': 'communications:view',
   'Device Management': 'devices:view',
   'Bulk Import': 'import:view',
   'Bulk Data Import': 'import:view',
@@ -41,6 +43,9 @@ export const SIDEBAR_PERMISSION_MAP: Record<string, string> = {
 export const ROUTE_PERMISSION_MAP: Record<string, string> = {
   'user-management': 'users:view',
   'role-management': 'roles:view',
+  'role-hierarchy': 'roles:view',
+  'notifications-broadcasts': 'communications:view',
+  'communication-management': 'communications:view',
   'audit-trails': 'audit:view',
   'mis-reports': 'reports:view',
   'school-registry': 'schools:view',

@@ -9,6 +9,7 @@ import {
   Globe2,
   GraduationCap,
   LayoutTemplate,
+  Megaphone,
   Plus,
   RotateCcw,
   Trash2,
@@ -22,11 +23,11 @@ import { apiGet, apiPost, ApiError } from '../../services/apiClient'
 import { useAppStore } from '../../store/useAppStore'
 import { HomepageSettingsPage } from '../settings/HomepageSettingsPage'
 
-type MasterTab = 'GEOGRAPHIC' | 'INSTITUTIONAL' | 'ACADEMIC' | 'ENROLMENT' | 'PORTAL'
+type MasterTab = 'GEOGRAPHIC' | 'INSTITUTIONAL' | 'ACADEMIC' | 'ENROLMENT' | 'COMMUNICATION' | 'PORTAL'
 
 interface MasterRow {
   id: string
-  category: 'GEOGRAPHIC' | 'INSTITUTIONAL' | 'ACADEMIC' | 'ENROLMENT'
+  category: 'GEOGRAPHIC' | 'INSTITUTIONAL' | 'ACADEMIC' | 'ENROLMENT' | 'COMMUNICATION'
   subType: string
   code: string
   name: string
@@ -49,6 +50,7 @@ const TAB_API_BASE: Record<Exclude<MasterTab, 'PORTAL'>, string> = {
   INSTITUTIONAL: '/api/masters/institutional',
   ACADEMIC: '/api/masters/academic',
   ENROLMENT: '/api/masters/enrolment',
+  COMMUNICATION: '/api/masters/communication',
 }
 
 interface GeoItem {
@@ -61,6 +63,7 @@ const TABS: Array<{ id: MasterTab; label: string; icon: typeof Globe2 }> = [
   { id: 'INSTITUTIONAL', label: 'Institutional & Centre', icon: Building2 },
   { id: 'ACADEMIC', label: 'Academic & Exam', icon: BookOpen },
   { id: 'ENROLMENT', label: 'Enrolment & Eligibility', icon: GraduationCap },
+  { id: 'COMMUNICATION', label: 'Broadcast Types', icon: Megaphone },
   { id: 'PORTAL', label: 'Landing Page & Portal', icon: LayoutTemplate },
 ]
 
@@ -93,6 +96,9 @@ const SUBTYPE_OPTIONS: Record<Exclude<MasterTab, 'PORTAL'>, Array<{ value: strin
     { value: 'ELIGIBILITY_PROOF', label: 'Eligibility Proof' },
     { value: 'ID_DOCUMENT', label: 'Govt / Edu ID Type' },
   ],
+  COMMUNICATION: [
+    { value: 'COMMUNICATION_TYPE', label: 'Broadcast Type' },
+  ],
 }
 
 const SUBTYPE_LABEL: Record<string, string> = {
@@ -116,6 +122,7 @@ const SUBTYPE_LABEL: Record<string, string> = {
   COURSE_LEVEL: 'Course Level',
   ELIGIBILITY_PROOF: 'Eligibility Proof',
   ID_DOCUMENT: 'Govt / Edu ID Type',
+  COMMUNICATION_TYPE: 'Broadcast Type',
 }
 
 export function MasterManagementPage() {

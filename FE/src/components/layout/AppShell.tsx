@@ -1,6 +1,7 @@
 import { useUiCopy } from '../../i18n/useUiCopy'
 import { SuccessToast } from '../ui/SuccessToast'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { apiGet, apiPatch, apiPost } from '../../services/apiClient'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence } from 'framer-motion'
 import {
@@ -137,13 +138,13 @@ function iconFor(label: string, i: number): LucideIcon {
 }
 
 const SIDEBAR_SUBMENUS: Record<string, string[]> = {
-  'Access Management': ['User Management', 'Role Management', 'Master Management', 'Registration Management', 'SMS Management'],
+  'Access Management': ['User Management', 'Role Management', 'Role Hierarchy', 'Master Management', 'Registration Management', 'SMS Management'],
   Approvals: ['Student Approvals', 'Centre Approvals'],
   Administration: ['Student Enrolment', 'School Registry'],
   'District Network': ['School Registry', 'Student Enrolment'],
   'Block Centres': ['School Registry', 'Student Enrolment'],
   'Academics & Programmes': ['Syllabus & Hierarchy', 'Content Library', 'Programmes', 'Teacher Training'],
-  Operations: ['Helpdesk', 'Grievance Management', 'Field Monitoring', 'Circular Management', 'Device Management'],
+  Operations: ['Notifications & Broadcasts', 'Helpdesk', 'Grievance Management', 'Field Monitoring', 'Circular Management', 'Device Management'],
   'Ticket Desk': ['Helpdesk', 'Grievance Management'],
   'System Health': ['Device Management', 'Bulk Import', 'Helpdesk'],
   'Reports & Audit': ['MIS Reports', 'Audit Trails', 'Data Quality'],
@@ -187,6 +188,48 @@ export function AppShell({ children }: { children: ReactNode }) {
   const authUser = useAppStore((s) => s.authUser)
   const toast = useAppStore((s) => s.toast)
   const clearToast = useAppStore((s) => s.clearToast)
+
+  const [liveNotifs, setLiveNotifs] = useState<
+    Array<{
+      id: string
+      title: string
+      body: string
+      category: string
+      customFields?: Array<{ key: string; value: string }> | null
+      readAt: string | null
+      createdAt: string
+    }>
+  >([])
+  const [liveUnreadCount, setLiveUnreadCount] = useState(0)
+
+  const fetchLiveNotifications = useCallback(async () => {
+    if (!authUser) return
+    try {
+      const res = await apiGet<{
+        ok: boolean
+        unreadCount: number
+        items: Array<{
+          id: string
+          title: string
+          body: string
+          category: string
+          customFields?: Array<{ key: string; value: string }> | null
+          readAt: string | null
+          createdAt: string
+        }>
+      }>('/api/communications/notifications?page=1&pageSize=8')
+      if (res.ok) {
+        setLiveNotifs(res.items)
+        setLiveUnreadCount(res.unreadCount)
+      }
+    } catch {
+      // Keep fallback state if unreachable
+    }
+  }, [authUser])
+
+  useEffect(() => {
+    void fetchLiveNotifications()
+  }, [fetchLiveNotifications])
 
   // Synchronize URL base -> active roleId cleanly
   useEffect(() => {
@@ -539,57 +582,104 @@ export function AppShell({ children }: { children: ReactNode }) {
               <button
                 className="icon-button !h-8 !w-8"
                 title={ui('ui.notifications')}
-                onClick={() => setNotificationsOpen(!notificationsOpen)}
+                onClick={() => {
+                  const next = !notificationsOpen
+                  setNotificationsOpen(next)
+                  if (next) void fetchLiveNotifications()
+                }}
               >
                 <Bell size={16} />
-                {unreadNotifications > 0 && <i className="notification-dot" />}
+                {(authUser ? liveUnreadCount : unreadNotifications) > 0 && <i className="notification-dot" />}
               </button>
               {notificationsOpen && (
                 <div className="popover notif-pop">
                   <div className="popover-head">
                     <strong>{ui('ui.notifications')}</strong>
-                    <button onClick={markAllNotificationsRead}>{ui('ui.mark-all-read')}</button>
-                  </div>
-                  {[
-                    {
-                      t: '2 Readiness reviews pending approval',
-                      s: 'Approval Workflows · 18 min ago',
-                      I: ClipboardCheck,
-                      c: 'aqua',
-                      to: `${role.category === 'government' ? role.base : '/app/department'}/approval-workflows`,
-                    },
-                    {
-                      t: 'Circular DIR-SE/2026/114 published',
-                      s: 'Midline Baseline Window · 2 hours ago',
-                      I: Megaphone,
-                      c: 'peach',
-                      to: `${role.category === 'government' ? role.base : '/app/department'}/circular-management`,
-                    },
-                    {
-                      t: 'Data Quality check detected 2 open flags',
-                      s: 'School Registry & Devices · Yesterday',
-                      I: FileCheck2,
-                      c: 'lime',
-                      to: `${role.category === 'government' ? role.base : '/app/department'}/data-quality`,
-                    },
-                  ].map(({ t: title, s, I, c, to }) => (
                     <button
-                      key={title}
-                      className="notif-item w-full text-left hover:bg-[#f6fbf9]"
                       onClick={() => {
-                        setNotificationsOpen(false)
-                        go(to)
+                        markAllNotificationsRead()
+                        if (authUser) {
+                          setLiveUnreadCount(0)
+                          setLiveNotifs((prev) => prev.map((n) => ({ ...n, readAt: n.readAt ?? new Date().toISOString() })))
+                          void apiPost('/api/communications/notifications/read-all', {})
+                        }
                       }}
                     >
-                      <span className={`notif-icon ${c}`}>
-                        <I size={15} />
-                      </span>
-                      <span>
-                        <b>{displayCopy(title)}</b>
-                        <small>{displayCopy(s)}</small>
-                      </span>
+                      {ui('ui.mark-all-read')}
                     </button>
-                  ))}
+                  </div>
+                  {authUser && liveNotifs.length > 0 ? (
+                    liveNotifs.map((n) => (
+                      <button
+                        key={n.id}
+                        className={`notif-item w-full text-left hover:bg-[#f6fbf9] ${!n.readAt ? 'bg-[#f4fbf9]' : ''}`}
+                        onClick={() => {
+                          if (!n.readAt) {
+                            setLiveUnreadCount((c) => Math.max(0, c - 1))
+                            setLiveNotifs((prev) =>
+                              prev.map((item) => (item.id === n.id ? { ...item, readAt: new Date().toISOString() } : item)),
+                            )
+                            void apiPatch(`/api/communications/notifications/${n.id}/read`, {})
+                          }
+                          setNotificationsOpen(false)
+                        }}
+                      >
+                        <span className="notif-icon aqua">
+                          <Megaphone size={15} />
+                        </span>
+                        <span>
+                          <b>{n.title}</b>
+                          <small>{n.body}</small>
+                          {Array.isArray(n.customFields) && n.customFields.length > 0 && (
+                            <small className="block text-[#0B7A75]">
+                              {n.customFields.map((f) => `${f.key}: ${f.value}`).join(' · ')}
+                            </small>
+                          )}
+                        </span>
+                      </button>
+                    ))
+                  ) : (
+                    [
+                      {
+                        t: '2 Readiness reviews pending approval',
+                        s: 'Approval Workflows · 18 min ago',
+                        I: ClipboardCheck,
+                        c: 'aqua',
+                        to: `${role.category === 'government' ? role.base : '/app/department'}/approval-workflows`,
+                      },
+                      {
+                        t: 'Circular DIR-SE/2026/114 published',
+                        s: 'Midline Baseline Window · 2 hours ago',
+                        I: Megaphone,
+                        c: 'peach',
+                        to: `${role.category === 'government' ? role.base : '/app/department'}/circular-management`,
+                      },
+                      {
+                        t: 'Data Quality check detected 2 open flags',
+                        s: 'School Registry & Devices · Yesterday',
+                        I: FileCheck2,
+                        c: 'lime',
+                        to: `${role.category === 'government' ? role.base : '/app/department'}/data-quality`,
+                      },
+                    ].map(({ t: title, s, I, c, to }) => (
+                      <button
+                        key={title}
+                        className="notif-item w-full text-left hover:bg-[#f6fbf9]"
+                        onClick={() => {
+                          setNotificationsOpen(false)
+                          go(to)
+                        }}
+                      >
+                        <span className={`notif-icon ${c}`}>
+                          <I size={15} />
+                        </span>
+                        <span>
+                          <b>{displayCopy(title)}</b>
+                          <small>{displayCopy(s)}</small>
+                        </span>
+                      </button>
+                    ))
+                  )}
                   <button
                     className="notif-footer"
                     onClick={() => {

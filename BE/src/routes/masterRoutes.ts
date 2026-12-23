@@ -994,3 +994,144 @@ masterRouter.get('/sms-logs', requireAuth, requirePermission('roles:manage'), as
 
   res.json({ ok: true, items, total, page, limit })
 })
+
+/* ============================================================================
+ * 6. COMMUNICATION MASTERS (Communication Type)
+ * ========================================================================== */
+
+const DEFAULT_COMM_TYPES = [
+  { code: 'VC_MEETING', name: 'Announcement of VC Meeting', description: 'Video conference meeting announcement' },
+  { code: 'ANNOUNCEMENT', name: 'Announcement', description: 'General announcement' },
+  { code: 'APPROVAL_UPDATE', name: 'Approval Update', description: 'Approval status notification' },
+  { code: 'ACTIVITY_UPDATE', name: 'Activity Update', description: 'Academic or centre activity update' },
+  { code: 'GENERAL', name: 'General', description: 'General communication' },
+]
+
+export async function ensureDefaultCommunicationTypes() {
+  const count = await prisma.masterRecord.count({
+    where: { organizationId: DEFAULT_ORG_ID, category: 'COMMUNICATION', subType: 'COMMUNICATION_TYPE' },
+  })
+  if (count > 0) return
+  await prisma.masterRecord.createMany({
+    data: DEFAULT_COMM_TYPES.map((item) => ({
+      organizationId: DEFAULT_ORG_ID,
+      category: 'COMMUNICATION',
+      subType: 'COMMUNICATION_TYPE',
+      code: item.code,
+      name: item.name,
+      description: item.description,
+      status: 'ACTIVE',
+    })),
+    skipDuplicates: true,
+  })
+}
+
+masterRouter.get('/communication', requireAuth, async (req, res) => {
+  await ensureDefaultCommunicationTypes()
+  const { search, page, limit, statusWhere } = parseListParams(req.query as Record<string, unknown>)
+
+  const where: Prisma.MasterRecordWhereInput = {
+    organizationId: DEFAULT_ORG_ID,
+    category: 'COMMUNICATION',
+    subType: 'COMMUNICATION_TYPE',
+    ...statusWhere,
+    ...(search
+      ? {
+          OR: [
+            { name: { contains: search, mode: 'insensitive' } },
+            { code: { contains: search, mode: 'insensitive' } },
+          ],
+        }
+      : {}),
+  }
+
+  const [total, rows] = await Promise.all([
+    prisma.masterRecord.count({ where }),
+    prisma.masterRecord.findMany({
+      where,
+      orderBy: { name: 'asc' },
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+  ])
+
+  const items = rows.map((r) => ({
+    id: r.id,
+    category: 'COMMUNICATION',
+    subType: r.subType,
+    code: r.code,
+    name: r.name,
+    status: r.status,
+  }))
+
+  res.json({ ok: true, items, total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) })
+})
+
+masterRouter.post('/communication/save', requireAuth, requirePermission('roles:manage'), async (req, res) => {
+  const parsed = baseSaveSchema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid communication type data.' })
+    return
+  }
+
+  const { id, name } = parsed.data
+  const code = (parsed.data.code || name.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '').toUpperCase().slice(0, 30)) || `COMM_${Date.now()}`
+
+  try {
+    const saved = id
+      ? await prisma.masterRecord.update({
+          where: { id },
+          data: { code, name },
+        })
+      : await prisma.masterRecord.create({
+          data: {
+            organizationId: DEFAULT_ORG_ID,
+            category: 'COMMUNICATION',
+            subType: 'COMMUNICATION_TYPE',
+            code,
+            name,
+            description: name,
+            status: 'ACTIVE',
+          },
+        })
+
+    await recordAuditEvent({
+      req,
+      module: 'masters',
+      action: id ? 'UPDATE_COMMUNICATION_TYPE' : 'CREATE_COMMUNICATION_TYPE',
+      recordId: saved.id,
+      updatedValue: { code, name },
+    })
+
+    res.json({ ok: true, id: saved.id })
+  } catch (err) {
+    handleSaveError(res, err, code)
+  }
+})
+
+masterRouter.post('/communication/toggle-status', requireAuth, requirePermission('roles:manage'), async (req, res) => {
+  const schema = z.object({
+    id: z.string().min(1),
+    nextStatus: z.enum(['ACTIVE', 'INACTIVE', 'ARCHIVED']),
+  })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ ok: false, error: 'Invalid status toggle payload.' })
+    return
+  }
+
+  await prisma.masterRecord.update({
+    where: { id: parsed.data.id },
+    data: { status: parsed.data.nextStatus },
+  })
+
+  await recordAuditEvent({
+    req,
+    module: 'masters',
+    action: 'TOGGLE_COMMUNICATION_TYPE_STATUS',
+    recordId: parsed.data.id,
+    updatedValue: { status: parsed.data.nextStatus },
+  })
+
+  res.json({ ok: true, id: parsed.data.id, status: parsed.data.nextStatus })
+})

@@ -137,6 +137,7 @@ model User {
   notifications       NotificationRecord[]
   siosLearner         StudentProfile?
   mobileEnrolment     PortalEnrolment?
+  commConfig          Json?
 
   @@index([status])
 }
@@ -184,6 +185,8 @@ model Role {
   code           String       @unique
   name           String
   category       String       // CORE, GOVERNMENT, ACADEMIC, PLATFORM
+  hierarchyOrder Int          @default(99)
+  commConfig     Json?
   isSystem       Boolean      @default(true)
   description    String?
   status         RecordStatus @default(ACTIVE)
@@ -1872,16 +1875,45 @@ model NotificationRecord {
   id             String    @id @default(cuid())
   organizationId String
   userId         String?
+  broadcastId    String?
+  roleCode       String?
   title          String
   body           String
   category       String
+  customFields   Json?
+  linkUrl        String?
   readAt         DateTime?
+  createdById    String?
+  updatedById    String?
   createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  user         User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user         User?                  @relation(fields: [userId], references: [id], onDelete: SetNull)
+  broadcast    NotificationBroadcast? @relation(fields: [broadcastId], references: [id], onDelete: SetNull)
 
   @@index([userId, readAt])
+  @@index([roleCode, createdAt])
+}
+
+model NotificationBroadcast {
+  id               String   @id @default(cuid())
+  organizationId   String
+  createdById      String?
+  updatedById      String?
+  broadcastType    String
+  title            String
+  description      String
+  categoryRoleCode String
+  targetRoleCodes  String[]
+  customFields     Json?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @default(now()) @updatedAt
+
+  notifications NotificationRecord[]
+
+  @@index([organizationId, createdAt])
+  @@index([broadcastType, categoryRoleCode])
 }
 
 // ============================================================================

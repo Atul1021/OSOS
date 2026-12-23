@@ -23,6 +23,7 @@ import { syllabusRouter } from './routes/syllabusRoutes.js'
 import { contentLibraryRouter } from './routes/contentLibraryRoutes.js'
 import { roleRouter } from './routes/roleRoutes.js'
 import { userRouter } from './routes/userRoutes.js'
+import { communicationRouter } from './routes/communicationRoutes.js'
 import { soapRouter } from './routes/soapRoutes.js'
 import { openPilotDatabase } from './sios/pilotDb.js'
 import { createPilotRouter } from './sios/pilotRouter.js'
@@ -89,6 +90,7 @@ app.use('/api/auth', authRouter)
 app.use('/api/approvals', approvalRouter)
 app.use('/api/roles', roleRouter)
 app.use('/api/users', userRouter)
+app.use('/api/communications', communicationRouter)
 if (!publicDemo) app.use('/api/sios-mobile', siosMobileRouter)
 app.use('/api/gov', govRouter)
 app.use('/api/masters', masterRouter)
