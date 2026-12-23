@@ -275,6 +275,8 @@ approvalRouter.post('/students/save', requireAuth, async (req, res) => {
     blockId: z.string().trim().optional(),
     pinCode: z.string().trim().optional(),
     courseLevel: z.string().trim().optional(),
+    gradeId: z.string().trim().optional(),
+    subjectIds: z.array(z.string().min(1)).max(30).optional(),
     lastQualification: z.string().trim().optional(),
     preferredMedium: z.string().trim().optional(),
     preferredSchoolId: z.string().trim().optional(),
@@ -369,6 +371,30 @@ approvalRouter.post('/students/save', requireAuth, async (req, res) => {
           } as Prisma.InputJsonValue,
         },
       })
+
+      if (d.gradeId || d.subjectIds) {
+        const targetGradeId = d.gradeId || 'grade-10'
+        const gradeMappings = await tx.classSubjectMapping.findMany({
+          where: { gradeId: targetGradeId, status: 'ACTIVE', subject: { status: 'ACTIVE' } },
+          include: { subject: { include: { subjectType: { select: { code: true } } } } },
+        })
+        const compulsorySet = new Set(
+          gradeMappings.filter((m) => m.subject.subjectType?.code === 'COMPULSORY').map((m) => m.subjectId),
+        )
+        const allSubjectIds = Array.from(new Set([...compulsorySet, ...(d.subjectIds ?? [])]))
+        await tx.studentSubjectMapping.deleteMany({ where: { studentId: existing.id } })
+        if (allSubjectIds.length > 0) {
+          await tx.studentSubjectMapping.createMany({
+            data: allSubjectIds.map((subjectId) => ({
+              studentId: existing.id,
+              gradeId: targetGradeId,
+              subjectId,
+              isCompulsory: compulsorySet.has(subjectId),
+            })),
+            skipDuplicates: true,
+          })
+        }
+      }
     })
 
     await recordAuditEvent({
@@ -424,7 +450,7 @@ approvalRouter.post('/students/save', requireAuth, async (req, res) => {
           : {}),
       },
     })
-    return tx.studentProfile.create({
+    const createdProfile = await tx.studentProfile.create({
       data: {
         userId: user.id,
         studentCode: draftCode,
@@ -454,6 +480,29 @@ approvalRouter.post('/students/save', requireAuth, async (req, res) => {
         } as Prisma.InputJsonValue,
       },
     })
+    if (d.gradeId || (d.subjectIds && d.subjectIds.length > 0)) {
+      const targetGradeId = d.gradeId || 'grade-10'
+      const gradeMappings = await tx.classSubjectMapping.findMany({
+        where: { gradeId: targetGradeId, status: 'ACTIVE', subject: { status: 'ACTIVE' } },
+        include: { subject: { include: { subjectType: { select: { code: true } } } } },
+      })
+      const compulsorySet = new Set(
+        gradeMappings.filter((m) => m.subject.subjectType?.code === 'COMPULSORY').map((m) => m.subjectId),
+      )
+      const allSubjectIds = Array.from(new Set([...compulsorySet, ...(d.subjectIds ?? [])]))
+      if (allSubjectIds.length > 0) {
+        await tx.studentSubjectMapping.createMany({
+          data: allSubjectIds.map((subjectId) => ({
+            studentId: createdProfile.id,
+            gradeId: targetGradeId,
+            subjectId,
+            isCompulsory: compulsorySet.has(subjectId),
+          })),
+          skipDuplicates: true,
+        })
+      }
+    }
+    return createdProfile
   })
 
   await recordAuditEvent({
@@ -489,6 +538,18 @@ approvalRouter.get('/students/:id', requireAuth, requirePermission('enrolment:vi
         take: 1,
         orderBy: { createdAt: 'desc' },
         include: { school: { select: { id: true, name: true, udiseCode: true } } },
+      },
+      subjectMappings: {
+        include: {
+          grade: { select: { id: true, code: true, name: true } },
+          subject: {
+            include: {
+              category: { select: { name: true } },
+              subjectType: { select: { code: true, name: true } },
+            },
+          },
+        },
+        orderBy: [{ isCompulsory: 'desc' }, { createdAt: 'asc' }],
       },
     },
   })
@@ -591,6 +652,15 @@ approvalRouter.get('/students/:id', requireAuth, requirePermission('enrolment:vi
       approvalMeta: _approval ?? null,
       approvalStatus: mapStudentApprovalStatus(student.status, student.customFields),
       assignedSchool: student.enrollments[0]?.school ?? preferredSchool ?? null,
+      grade: student.subjectMappings[0]?.grade ?? null,
+      subjects: student.subjectMappings.map((m) => ({
+        id: m.subject.id,
+        code: m.subject.code,
+        name: m.subject.name,
+        categoryName: m.subject.category?.name ?? null,
+        subjectTypeName: m.subject.subjectType?.name ?? null,
+        isCompulsory: m.isCompulsory,
+      })),
       createdAt: student.createdAt,
       identityDocuments: student.identityDocuments.map((doc) => {
         const isAadhaar = doc.docType === 'AADHAAR'
@@ -1197,7 +1267,16 @@ approvalRouter.get('/centres/:id', requireAuth, requirePermission('schools:view'
     offeredSubjectIds.length > 0
       ? prisma.subject.findMany({
           where: { id: { in: offeredSubjectIds } },
-          select: { id: true, code: true, name: true, subjectType: { select: { name: true } } },
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            category: { select: { name: true } },
+            subjectType: { select: { code: true, name: true } },
+            classMappings: {
+              select: { grade: { select: { id: true, code: true, name: true } } },
+            },
+          },
           orderBy: { code: 'asc' },
         })
       : [],
@@ -1226,15 +1305,27 @@ approvalRouter.get('/centres/:id', requireAuth, requirePermission('schools:view'
       coordinatorName: centre.coordinatorName,
       coordinatorPhone: centre.coordinatorPhone,
       headGovtIdType: centre.headGovtIdType,
-      headGovtIdMasked: centre.headGovtIdMasked,
-      hasEncryptedHeadId: Boolean(centre.headGovtIdEncrypted),
+      headGovtIdMasked: (() => {
+        if (centre.headGovtIdType && centre.headGovtIdType !== 'AADHAAR' && centre.headGovtIdEncrypted) {
+          try {
+            return decryptPii(centre.headGovtIdEncrypted)
+          } catch {
+            // fallback to stored value
+          }
+        }
+        return centre.headGovtIdMasked
+      })(),
+      hasEncryptedHeadId: Boolean(centre.headGovtIdEncrypted && centre.headGovtIdType === 'AADHAAR'),
       readinessDetails: centre.readinessDetails,
       offeredGrades,
       offeredSubjects: offeredSubjects.map((s) => ({
         id: s.id,
         code: s.code,
         name: s.name,
+        categoryName: s.category?.name ?? null,
+        subjectTypeCode: s.subjectType?.code ?? null,
         subjectTypeName: s.subjectType?.name ?? null,
+        gradeNames: s.classMappings.map((m) => `${m.grade.name} (${m.grade.code})`),
       })),
       documents: centre.documents,
       customFields: userCustomFields,

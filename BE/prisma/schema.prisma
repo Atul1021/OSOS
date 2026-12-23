@@ -638,6 +638,7 @@ model AcademicSession {
   teacherDeployments TeacherDeployment[]
   classMappings      ClassSubjectMapping[]
   programmes         Programme[]
+  contentItems       ContentItem[]
 
   @@unique([organizationId, code])
   @@index([organizationId, isCurrent])
@@ -676,9 +677,13 @@ model Grade {
   status       RecordStatus @default(ACTIVE)
   createdAt    DateTime     @default(now())
 
-  sections      Section[]
-  enrollments   StudentEnrollment[]
-  classMappings ClassSubjectMapping[]
+  sections        Section[]
+  enrollments     StudentEnrollment[]
+  classMappings   ClassSubjectMapping[]
+  studentSubjects StudentSubjectMapping[]
+  syllabusChapters SyllabusChapter[]
+  syllabusOutcomes SyllabusLearningOutcome[]
+  contentItems     ContentItem[]
 }
 
 model Section {
@@ -735,6 +740,10 @@ model Subject {
   competencies       Competency[]
   courses            Course[]
   teacherSubjects    TeacherSubjectAllocation[]
+  studentSubjects    StudentSubjectMapping[]
+  syllabusChapters   SyllabusChapter[]
+  syllabusOutcomes   SyllabusLearningOutcome[]
+  contentItems       ContentItem[]
 }
 
 model AcademicCalendarEvent {
@@ -818,6 +827,23 @@ model StudentProfile {
   user               User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
   siosApplication    SiosApplication?
   siosAttendance     SiosAttendance[]
+  subjectMappings    StudentSubjectMapping[]
+}
+
+model StudentSubjectMapping {
+  id           String   @id @default(cuid())
+  studentId    String
+  gradeId      String
+  subjectId    String
+  isCompulsory Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  grade   Grade          @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  subject Subject        @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+
+  @@unique([studentId, subjectId])
+  @@index([gradeId, subjectId])
 }
 
 model StudentIdentityDocument {
@@ -2106,4 +2132,190 @@ model RegistrationFormConfig {
   updatedBy String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model ContentCategory {
+  id          String       @id @default(cuid())
+  code        String       @unique
+  name        String
+  description String?
+  status      RecordStatus @default(ACTIVE)
+  deletedAt   DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  contentItems ContentItem[]
+}
+
+model ContentType {
+  id                String       @id @default(cuid())
+  code              String       @unique
+  name              String
+  allowedExtensions String[]
+  status            RecordStatus @default(ACTIVE)
+  deletedAt         DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  contentItems ContentItem[]
+}
+
+model SyllabusChapter {
+  id           String       @id @default(cuid())
+  gradeId      String
+  subjectId    String
+  code         String       @unique
+  title        String
+  description  String?
+  displayOrder Int          @default(1)
+  status       RecordStatus @default(ACTIVE)
+  deletedAt    DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  grade            Grade                     @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  subject          Subject                   @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  topics           SyllabusTopic[]
+  learningOutcomes SyllabusLearningOutcome[]
+  contentItems     ContentItem[]
+
+  @@index([gradeId, subjectId, displayOrder])
+}
+
+model SyllabusTopic {
+  id           String       @id @default(cuid())
+  chapterId    String
+  code         String       @unique
+  title        String
+  description  String?
+  displayOrder Int          @default(1)
+  status       RecordStatus @default(ACTIVE)
+  deletedAt    DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  chapter          SyllabusChapter           @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  subtopics        SyllabusSubtopic[]
+  learningOutcomes SyllabusLearningOutcome[]
+  contentItems     ContentItem[]
+
+  @@index([chapterId, displayOrder])
+}
+
+model SyllabusSubtopic {
+  id           String       @id @default(cuid())
+  topicId      String
+  code         String       @unique
+  title        String
+  description  String?
+  displayOrder Int          @default(1)
+  status       RecordStatus @default(ACTIVE)
+  deletedAt    DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  topic            SyllabusTopic             @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  learningOutcomes SyllabusLearningOutcome[]
+  contentItems     ContentItem[]
+
+  @@index([topicId, displayOrder])
+}
+
+model SyllabusLearningOutcome {
+  id          String       @id @default(cuid())
+  gradeId     String
+  subjectId   String
+  chapterId   String?
+  topicId     String?
+  subtopicId  String?
+  code        String       @unique
+  description String
+  bloomLevel  String?
+  status      RecordStatus @default(ACTIVE)
+  deletedAt   DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  grade        Grade                    @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  subject      Subject                  @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  chapter      SyllabusChapter?         @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  topic        SyllabusTopic?           @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  subtopic     SyllabusSubtopic?        @relation(fields: [subtopicId], references: [id], onDelete: SetNull)
+  contentLinks ContentLearningOutcome[]
+
+  @@index([gradeId, subjectId])
+}
+
+model ContentItem {
+  id                String       @id @default(cuid())
+  code              String       @unique
+  title             String
+  description       String?
+  language          String       @default("en")
+  tags              String[]
+  academicSessionId String?
+  gradeId           String
+  subjectId         String
+  chapterId         String?
+  topicId           String?
+  subtopicId        String?
+  categoryId        String?
+  contentTypeId     String?
+  reviewStage       String       @default("PENDING_REVIEW") // DRAFT, PENDING_REVIEW, APPROVED, REJECTED
+  approvalRemark    String?
+  reviewedBy        String?
+  reviewedAt        DateTime?
+  currentVersion    Int          @default(1)
+  fileUrl           String
+  fileName          String
+  mimeType          String
+  fileSize          Int          @default(0)
+  status            RecordStatus @default(ACTIVE)
+  deletedAt         DateTime?
+  createdBy         String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  academicSession  AcademicSession?         @relation(fields: [academicSessionId], references: [id], onDelete: SetNull)
+  grade            Grade                    @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  subject          Subject                  @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  chapter          SyllabusChapter?         @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  topic            SyllabusTopic?           @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  subtopic         SyllabusSubtopic?        @relation(fields: [subtopicId], references: [id], onDelete: SetNull)
+  category         ContentCategory?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  contentType      ContentType?             @relation(fields: [contentTypeId], references: [id], onDelete: SetNull)
+  versions         ContentVersion[]
+  learningOutcomes ContentLearningOutcome[]
+
+  @@index([gradeId, subjectId, reviewStage])
+  @@index([academicSessionId])
+}
+
+model ContentLearningOutcome {
+  id                String @id @default(cuid())
+  contentItemId     String
+  learningOutcomeId String
+
+  contentItem     ContentItem             @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+  learningOutcome SyllabusLearningOutcome @relation(fields: [learningOutcomeId], references: [id], onDelete: Cascade)
+
+  @@unique([contentItemId, learningOutcomeId])
+}
+
+model ContentVersion {
+  id            String   @id @default(cuid())
+  contentItemId String
+  versionNumber Int
+  versionLabel  String
+  fileUrl       String
+  fileName      String
+  mimeType      String
+  fileSize      Int      @default(0)
+  changeNote    String?
+  uploadedBy    String?
+  createdAt     DateTime @default(now())
+
+  contentItem ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+
+  @@index([contentItemId, versionNumber])
 }

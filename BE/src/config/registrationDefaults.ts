@@ -270,6 +270,18 @@ export const DEFAULT_STUDENT_REGISTRATION_FIELDS: RegistrationFieldConfig[] = [
 
   // Step 3: Academics, Govt IDs & Eligibility
   {
+    key: 'subjects',
+    step: 3,
+    label: 'Course / Grade & Subject Selection',
+    kind: 'select',
+    visible: true,
+    required: true,
+    minLength: 1,
+    maxLength: 2,
+    conditionalNote: 'Compulsory subjects are auto-included; Min/Max sets Optional & Elective count.',
+    errorMessage: 'Please select between 1 and 2 Optional / Elective subject(s).',
+  },
+  {
     key: 'preferredMedium',
     step: 3,
     label: 'Medium of Study',

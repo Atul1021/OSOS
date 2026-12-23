@@ -140,6 +140,8 @@ const registerSchema = z.object({
     .regex(/^[1-9][0-9]{5}$/, 'PIN code must be 6 digits.')
     .optional(),
   courseLevel: z.enum(['SECONDARY_X', 'PREPARATORY']).optional(),
+  gradeId: z.string().trim().max(80).optional(),
+  subjectIds: z.array(z.string().min(1)).max(30).optional(),
   lastQualification: z.string().trim().max(80).optional(),
   preferredMedium: z.enum(['or', 'en', 'hi']).optional(),
   preferredSchoolId: z.string().trim().max(80).optional(),
@@ -515,6 +517,29 @@ authRouter.post('/register', authLimiter, async (req, res) => {
             }
           }),
         })
+      }
+
+      if (data.gradeId || (data.subjectIds && data.subjectIds.length > 0)) {
+        const targetGradeId = data.gradeId || 'grade-10'
+        const gradeMappings = await tx.classSubjectMapping.findMany({
+          where: { gradeId: targetGradeId, status: 'ACTIVE', subject: { status: 'ACTIVE' } },
+          include: { subject: { include: { subjectType: { select: { code: true } } } } },
+        })
+        const compulsorySet = new Set(
+          gradeMappings.filter((m) => m.subject.subjectType?.code === 'COMPULSORY').map((m) => m.subjectId),
+        )
+        const allSubjectIds = Array.from(new Set([...compulsorySet, ...(data.subjectIds ?? [])]))
+        if (allSubjectIds.length > 0) {
+          await tx.studentSubjectMapping.createMany({
+            data: allSubjectIds.map((subjectId) => ({
+              studentId: studentProfile!.id,
+              gradeId: targetGradeId,
+              subjectId,
+              isCompulsory: compulsorySet.has(subjectId),
+            })),
+            skipDuplicates: true,
+          })
+        }
       }
     }
 
@@ -1518,7 +1543,7 @@ authRouter.post('/register-centre', authLimiter, async (req, res) => {
             lastName,
             displayName: data.principalName.trim(),
             designation: 'SIOS Centre Administrator',
-            phone: maskPii(data.principalPhone),
+            phone: data.principalPhone,
             phoneEncrypted: encryptPii(data.principalPhone),
             mobilePhoneHash: phoneHash,
             language: data.language,
@@ -1565,12 +1590,17 @@ authRouter.post('/register-centre', authLimiter, async (req, res) => {
         addressLine: data.addressLine,
         pinCode: data.pinCode,
         principalName: data.principalName,
-        principalPhone: maskPii(data.principalPhone),
+        principalPhone: data.principalPhone,
         principalEmail: normalizedEmail,
         coordinatorName: data.coordinatorName || null,
-        coordinatorPhone: data.coordinatorPhone ? maskPii(data.coordinatorPhone) : null,
+        coordinatorPhone: data.coordinatorPhone || null,
         headGovtIdType: data.headGovtIdType && rawGovtId ? data.headGovtIdType : null,
-        headGovtIdMasked: data.headGovtIdType && rawGovtId ? maskPii(rawGovtId) : null,
+        headGovtIdMasked:
+          data.headGovtIdType && rawGovtId
+            ? data.headGovtIdType === 'AADHAAR'
+              ? maskPii(rawGovtId)
+              : rawGovtId
+            : null,
         headGovtIdEncrypted: data.headGovtIdType && rawGovtId ? encryptPii(rawGovtId) : null,
         headGovtIdHash: data.headGovtIdType && rawGovtId ? hashPii(rawGovtId) : null,
         mediums: data.mediums,

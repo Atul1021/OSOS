@@ -19,6 +19,8 @@ import { masterRouter } from './routes/masterRoutes.js'
 import { orgRouter } from './routes/orgRoutes.js'
 import { enrolmentRouter } from './routes/enrolmentRoutes.js'
 import { contentRouter } from './routes/contentRoutes.js'
+import { syllabusRouter } from './routes/syllabusRoutes.js'
+import { contentLibraryRouter } from './routes/contentLibraryRoutes.js'
 import { roleRouter } from './routes/roleRoutes.js'
 import { userRouter } from './routes/userRoutes.js'
 import { soapRouter } from './routes/soapRoutes.js'
@@ -93,6 +95,8 @@ app.use('/api/masters', masterRouter)
 app.use('/api/org', orgRouter)
 app.use('/api/enrolments', enrolmentRouter)
 app.use('/api/content', contentRouter)
+app.use('/api/syllabus', syllabusRouter)
+app.use('/api/content-library', contentLibraryRouter)
 app.use('/api/soap', soapRouter)
 app.use('/api/ai/tutor', tutorRouter)
 app.use('/api/portal', portalRouter)

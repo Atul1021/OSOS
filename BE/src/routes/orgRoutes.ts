@@ -54,11 +54,22 @@ orgRouter.get('/study-centres', async (req, res) => {
       stateId: true,
       districtId: true,
       blockId: true,
+      readinessDetails: true,
     },
     orderBy: [{ name: 'asc' }],
     take: 200,
   })
-  res.json({ ok: true, items: schools })
+  res.json({
+    ok: true,
+    items: schools.map(({ readinessDetails, ...s }) => {
+      const rd = (readinessDetails && typeof readinessDetails === 'object' ? readinessDetails : {}) as Record<string, unknown>
+      return {
+        ...s,
+        offeredGradeIds: Array.isArray(rd.offeredGradeIds) ? rd.offeredGradeIds.filter((x): x is string => typeof x === 'string') : [],
+        offeredSubjectIds: Array.isArray(rd.offeredSubjectIds) ? rd.offeredSubjectIds.filter((x): x is string => typeof x === 'string') : [],
+      }
+    }),
+  })
 })
 
 orgRouter.get('/geo/blocks', async (req, res) => {

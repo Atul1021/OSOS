@@ -366,7 +366,7 @@ masterRouter.post('/institutional/toggle-status', requireAuth, requirePermission
 masterRouter.get('/academic', requireAuth, async (req, res) => {
   const { subType, search, page, limit, statusWhere } = parseListParams(req.query as Record<string, unknown>)
   const target = subType || 'ALL'
-  const [sessions, grades, subjectCategories, subjectTypes, subjects, boards] = await Promise.all([
+  const [sessions, grades, subjectCategories, subjectTypes, subjects, boards, contentCategories, contentTypes] = await Promise.all([
     target === 'ALL' || target === 'ACADEMIC_SESSION' ? prisma.academicSession.findMany({ where: statusWhere, orderBy: { startDate: 'desc' } }) : [],
     target === 'ALL' || target === 'GRADE' ? prisma.grade.findMany({ where: statusWhere, orderBy: { displayOrder: 'asc' } }) : [],
     target === 'ALL' || target === 'SUBJECT_CATEGORY'
@@ -398,6 +398,20 @@ masterRouter.get('/academic', requireAuth, async (req, res) => {
         })
       : [],
     target === 'ALL' || target === 'EDUCATION_BOARD' ? prisma.educationBoard.findMany({ where: statusWhere, orderBy: { name: 'asc' } }) : [],
+    target === 'ALL' || target === 'CONTENT_CATEGORY'
+      ? prisma.contentCategory.findMany({
+          where: statusWhere,
+          orderBy: { name: 'asc' },
+          include: { _count: { select: { contentItems: true } } },
+        })
+      : [],
+    target === 'ALL' || target === 'CONTENT_TYPE'
+      ? prisma.contentType.findMany({
+          where: statusWhere,
+          orderBy: { name: 'asc' },
+          include: { _count: { select: { contentItems: true } } },
+        })
+      : [],
   ])
 
   const allRows: MasterRowDto[] = [
@@ -463,6 +477,24 @@ masterRouter.get('/academic', requireAuth, async (req, res) => {
       }
     }),
     ...boards.map((r) => ({ id: r.id, category: 'ACADEMIC' as const, subType: 'EDUCATION_BOARD', code: r.code, name: r.name, status: r.status })),
+    ...contentCategories.map((r) => ({
+      id: r.id,
+      category: 'ACADEMIC' as const,
+      subType: 'CONTENT_CATEGORY',
+      code: r.code,
+      name: r.name,
+      extraLabel: `${r._count.contentItems} Content Item(s)`,
+      status: r.status,
+    })),
+    ...contentTypes.map((r) => ({
+      id: r.id,
+      category: 'ACADEMIC' as const,
+      subType: 'CONTENT_TYPE',
+      code: r.code,
+      name: r.name,
+      extraLabel: r.allowedExtensions.length > 0 ? r.allowedExtensions.join(', ') : `${r._count.contentItems} Content Item(s)`,
+      status: r.status,
+    })),
   ].filter((r) => !search || r.name.toLowerCase().includes(search.toLowerCase()) || r.code.toLowerCase().includes(search.toLowerCase()))
 
   res.json({ ok: true, items: allRows.slice((page - 1) * limit, page * limit), total: allRows.length, page, limit, totalPages: Math.max(1, Math.ceil(allRows.length / limit)) })
@@ -476,11 +508,35 @@ masterRouter.post('/academic/save', requireAuth, requirePermission('roles:manage
   }
   const { id, subType, name } = parsed.data
   let code = parsed.data.code.toUpperCase()
-  if (!code && subType !== 'GRADE' && subType !== 'SUBJECT' && subType !== 'SUBJECT_CATEGORY' && subType !== 'SUBJECT_TYPE') {
+  if (!code && subType !== 'GRADE' && subType !== 'SUBJECT' && subType !== 'SUBJECT_CATEGORY' && subType !== 'SUBJECT_TYPE' && subType !== 'CONTENT_CATEGORY' && subType !== 'CONTENT_TYPE') {
     res.status(400).json({ ok: false, error: 'Code must be at least 2 characters.' })
     return
   }
   try {
+    if (subType === 'CONTENT_CATEGORY') {
+      if (!code) {
+        const words = name.trim().split(/[^a-zA-Z0-9]+/).filter(Boolean)
+        code = (words.length === 1 ? words[0].slice(0, 12) : words.slice(0, 3).map((w) => w.slice(0, 4)).join('-')).toUpperCase().slice(0, 30) || 'CONTCAT'
+      }
+      const saved = id
+        ? await prisma.contentCategory.update({ where: { id }, data: { ...(code ? { code } : {}), name } })
+        : await prisma.contentCategory.create({ data: { code, name, status: 'ACTIVE' } })
+      await recordAuditEvent({ req, module: 'masters', action: id ? 'UPDATE_CONTENT_CATEGORY' : 'CREATE_CONTENT_CATEGORY', recordId: saved.id, updatedValue: { code: saved.code, name } })
+      res.json({ ok: true, id: saved.id })
+      return
+    }
+    if (subType === 'CONTENT_TYPE') {
+      if (!code) {
+        const words = name.trim().split(/[^a-zA-Z0-9]+/).filter(Boolean)
+        code = (words.length === 1 ? words[0].slice(0, 12) : words.slice(0, 3).map((w) => w.slice(0, 4)).join('-')).toUpperCase().slice(0, 30) || 'CONTTYPE'
+      }
+      const saved = id
+        ? await prisma.contentType.update({ where: { id }, data: { ...(code ? { code } : {}), name } })
+        : await prisma.contentType.create({ data: { code, name, allowedExtensions: [], status: 'ACTIVE' } })
+      await recordAuditEvent({ req, module: 'masters', action: id ? 'UPDATE_CONTENT_TYPE' : 'CREATE_CONTENT_TYPE', recordId: saved.id, updatedValue: { code: saved.code, name } })
+      res.json({ ok: true, id: saved.id })
+      return
+    }
     if (subType === 'SUBJECT_TYPE') {
       if (!code) {
         const words = name.trim().split(/[^a-zA-Z0-9]+/).filter(Boolean)
@@ -660,7 +716,7 @@ masterRouter.post('/academic/save', requireAuth, requirePermission('roles:manage
 })
 
 masterRouter.post('/academic/toggle-status', requireAuth, requirePermission('roles:manage'), async (req, res) => {
-  const schema = z.object({ id: z.string().min(1), subType: z.enum(['SUBJECT', 'SUBJECT_CATEGORY', 'SUBJECT_TYPE', 'EDUCATION_BOARD', 'GRADE', 'ACADEMIC_SESSION']), nextStatus: z.enum(['ACTIVE', 'INACTIVE', 'ARCHIVED']) })
+  const schema = z.object({ id: z.string().min(1), subType: z.enum(['SUBJECT', 'SUBJECT_CATEGORY', 'SUBJECT_TYPE', 'CONTENT_CATEGORY', 'CONTENT_TYPE', 'EDUCATION_BOARD', 'GRADE', 'ACADEMIC_SESSION']), nextStatus: z.enum(['ACTIVE', 'INACTIVE', 'ARCHIVED']) })
   const parsed = schema.safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ ok: false, error: 'Invalid status toggle payload.' })
@@ -670,6 +726,8 @@ masterRouter.post('/academic/toggle-status', requireAuth, requirePermission('rol
   if (subType === 'SUBJECT') await prisma.subject.update({ where: { id }, data: { status: nextStatus } })
   else if (subType === 'SUBJECT_CATEGORY') await prisma.subjectCategory.update({ where: { id }, data: { status: nextStatus } })
   else if (subType === 'SUBJECT_TYPE') await prisma.subjectType.update({ where: { id }, data: { status: nextStatus } })
+  else if (subType === 'CONTENT_CATEGORY') await prisma.contentCategory.update({ where: { id }, data: { status: nextStatus, deletedAt: nextStatus === 'ARCHIVED' ? new Date() : null } })
+  else if (subType === 'CONTENT_TYPE') await prisma.contentType.update({ where: { id }, data: { status: nextStatus, deletedAt: nextStatus === 'ARCHIVED' ? new Date() : null } })
   else if (subType === 'EDUCATION_BOARD') await prisma.educationBoard.update({ where: { id }, data: { status: nextStatus } })
   else if (subType === 'GRADE') await prisma.grade.update({ where: { id }, data: { status: nextStatus } })
   else await prisma.academicSession.update({ where: { id }, data: { status: nextStatus } })

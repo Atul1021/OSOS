@@ -8,6 +8,54 @@ import { recordAuditEvent, requirePermission } from '../middleware/rbac.js'
 
 export const roleRouter = Router()
 
+const VALID_PERMISSION_ACTIONS = new Set([
+  'VIEW',
+  'CREATE',
+  'EDIT',
+  'DELETE',
+  'APPROVE',
+  'REJECT',
+  'PUBLISH',
+  'ASSIGN',
+  'EXPORT',
+  'MANAGE',
+] as const)
+
+async function ensurePermissionRecords(permissionCodes: string[]) {
+  const uniqueCodes = Array.from(new Set(permissionCodes.map((c) => c.trim()).filter(Boolean)))
+  if (uniqueCodes.length === 0) return []
+  const existing = await prisma.permission.findMany({ where: { code: { in: uniqueCodes } } })
+  const existingSet = new Set(existing.map((p) => p.code))
+  const missing = uniqueCodes.filter((c) => !existingSet.has(c))
+  if (missing.length > 0) {
+    await prisma.permission.createMany({
+      data: missing.map((code) => {
+        const [mod, act] = code.split(':')
+        const upperAct = (act || 'VIEW').toUpperCase()
+        const action = (VALID_PERMISSION_ACTIONS.has(upperAct as never) ? upperAct : 'VIEW') as
+          | 'VIEW'
+          | 'CREATE'
+          | 'EDIT'
+          | 'DELETE'
+          | 'APPROVE'
+          | 'REJECT'
+          | 'PUBLISH'
+          | 'ASSIGN'
+          | 'EXPORT'
+          | 'MANAGE'
+        return {
+          code,
+          module: mod || 'general',
+          action,
+          description: `${mod || 'general'} ${act || 'view'} access`,
+        }
+      }),
+      skipDuplicates: true,
+    })
+  }
+  return prisma.permission.findMany({ where: { code: { in: uniqueCodes } } })
+}
+
 const createRoleSchema = z.object({
   code: z.string().trim().min(2).max(40).regex(/^[A-Z0-9_]+$/),
   name: z.string().trim().min(2).max(120),
@@ -106,9 +154,7 @@ roleRouter.post('/', requirePermission('roles:manage'), async (req, res) => {
   }
 
   const org = await prisma.organization.findFirst()
-  const perms = permissionCodes.length
-    ? await prisma.permission.findMany({ where: { code: { in: permissionCodes } } })
-    : []
+  const perms = await ensurePermissionRecords(permissionCodes)
 
   const created = await prisma.role.create({
     data: {
@@ -255,9 +301,7 @@ roleRouter.put('/:id/permissions', requirePermission('roles:manage'), async (req
     return
   }
 
-  const matchingPerms = await prisma.permission.findMany({
-    where: { code: { in: parsed.data.permissionCodes } },
-  })
+  const matchingPerms = await ensurePermissionRecords(parsed.data.permissionCodes)
   const targetIds = matchingPerms.map((p) => p.id)
 
   await prisma.$transaction([
