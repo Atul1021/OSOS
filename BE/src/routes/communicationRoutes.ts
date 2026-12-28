@@ -452,8 +452,7 @@ communicationRouter.post('/', requirePermission('communications:create'), async 
   const communication = await prisma.notificationBroadcast.create({
     data: {
       organizationId: orgId,
-      createdById: req.auth?.userId ?? null,
-      updatedById: req.auth?.userId ?? null,
+      createdBy: req.auth?.userId ?? null,
       broadcastType,
       title,
       description,
@@ -496,8 +495,8 @@ communicationRouter.post('/', requirePermission('communications:create'), async 
       body: description,
       category: broadcastType,
       customFields,
-      createdById: req.auth?.userId ?? null,
-      updatedById: req.auth?.userId ?? null,
+      createdBy: req.auth?.userId ?? null,
+      updatedBy: req.auth?.userId ?? null,
     })
   }
 
@@ -513,8 +512,8 @@ communicationRouter.post('/', requirePermission('communications:create'), async 
         body: description,
         category: broadcastType,
         customFields,
-        createdById: req.auth?.userId ?? null,
-        updatedById: req.auth?.userId ?? null,
+        createdBy: req.auth?.userId ?? null,
+        updatedBy: req.auth?.userId ?? null,
       })
     }
   }
@@ -572,7 +571,7 @@ communicationRouter.patch('/notifications/:id/read', requireAuth, async (req, re
       id,
       OR: [{ userId: req.auth!.userId }, { userId: null }],
     },
-    data: { readAt: new Date(), updatedById: req.auth!.userId },
+    data: { readAt: new Date(), updatedBy: req.auth!.userId },
   })
   res.json({ ok: true })
 })
@@ -587,7 +586,7 @@ communicationRouter.post('/notifications/read-all', requireAuth, async (req, res
         ...(roleCodes.length > 0 ? [{ userId: null, roleCode: { in: roleCodes } }] : []),
       ],
     },
-    data: { readAt: new Date(), updatedById: req.auth!.userId },
+    data: { readAt: new Date(), updatedBy: req.auth!.userId },
   })
   res.json({ ok: true })
 })

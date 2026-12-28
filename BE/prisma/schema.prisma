@@ -101,6 +101,9 @@ model Organization {
   notifications      NotificationRecord[]
   reportConfigs      ReportConfiguration[]
   bulkImportJobs     BulkImportJob[]
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([status, orgType])
 }
@@ -128,6 +131,7 @@ model User {
   memberships         OrganizationMembership[]
   roleAssignments     UserRoleAssignment[]
   refreshSessions     RefreshSession[]
+  loginHistory        UserLoginHistory[]
   verificationTokens  VerificationToken[]
   securityEvents      SecurityEvent[]
   auditLogs           AuditLog[]
@@ -138,6 +142,9 @@ model User {
   siosLearner         StudentProfile?
   mobileEnrolment     PortalEnrolment?
   commConfig          Json?
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([status])
 }
@@ -158,6 +165,8 @@ model UserProfile {
   language    String   @default("en")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  createdBy   String?
+  updatedBy   String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
@@ -174,6 +183,9 @@ model OrganizationMembership {
 
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+
 
   @@unique([userId, organizationId])
   @@index([organizationId, status])
@@ -197,6 +209,9 @@ model Role {
   permissions     RolePermission[]
   assignments     UserRoleAssignment[]
   invitations     Invitation[]
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([category, status])
 }
@@ -210,6 +225,8 @@ model Permission {
   createdAt   DateTime         @default(now())
 
   roles RolePermission[]
+  createdBy   String?
+
 
   @@unique([module, action])
 }
@@ -222,6 +239,8 @@ model RolePermission {
 
   role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
   permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  createdBy   String?
+
 
   @@unique([roleId, permissionId])
 }
@@ -242,6 +261,9 @@ model UserRoleAssignment {
   organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   role         Role          @relation(fields: [roleId], references: [id], onDelete: Restrict)
   scopes       AccessScope[]
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([userId, organizationId, status])
 }
@@ -265,6 +287,9 @@ model AccessScope {
   updatedAt          DateTime            @updatedAt
 
   assignment UserRoleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([assignmentId, stateId, districtId, blockId, schoolId])
 }
@@ -283,6 +308,8 @@ model Invitation {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   role         Role         @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  createdBy   String?
+
 
   @@index([email, organizationId])
 }
@@ -294,15 +321,57 @@ model RefreshSession {
   tokenHash      String    @unique
   userAgent      String?
   ipAddress      String?
+  deviceType     String?
+  osName         String?
+  browserName    String?
+  lastActivityAt DateTime  @default(now())
   expiresAt      DateTime
   revokedAt      DateTime?
   replacedByHash String?
   createdAt      DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdBy   String?
+
 
   @@index([userId, familyId])
   @@index([expiresAt])
+}
+
+model UserLoginHistory {
+  id                String    @id @default(cuid())
+  userId            String?
+  organizationId    String?
+  sessionFamilyId   String?
+  roleCode          String?
+  loginStatus       String    // SUCCESS, FAILED, LOCKED, LOGOUT, REVOKED
+  failureReason     String?
+  authMethod        String    @default("PASSWORD")
+  ipAddress         String?
+  forwardedFor      String?
+  userAgent         String?
+  deviceType        String?
+  osName            String?
+  osVersion         String?
+  browserName       String?
+  browserVersion    String?
+  deviceFingerprint String?
+  isActive          Boolean   @default(false)
+  loggedInAt        DateTime  @default(now())
+  lastActivityAt    DateTime  @default(now())
+  loggedOutAt       DateTime?
+  logoutReason      String?
+  createdBy         String?
+  updatedBy         String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @default(now()) @updatedAt
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, loggedInAt])
+  @@index([sessionFamilyId])
+  @@index([ipAddress])
+  @@index([loginStatus, createdAt])
 }
 
 model VerificationToken {
@@ -315,6 +384,8 @@ model VerificationToken {
   createdAt DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdBy   String?
+
 
   @@index([userId, purpose])
 }
@@ -329,6 +400,8 @@ model SecurityEvent {
   createdAt DateTime @default(now())
 
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdBy   String?
+
 
   @@index([eventType, createdAt])
 }
@@ -350,6 +423,9 @@ model HierarchyLevelConfig {
   updatedAt      DateTime           @updatedAt
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+
 
   @@unique([organizationId, level])
 }
@@ -363,6 +439,8 @@ model Country {
   updatedAt DateTime     @updatedAt
 
   states State[]
+  createdBy   String?
+  updatedBy   String?
 }
 
 model State {
@@ -380,6 +458,9 @@ model State {
   districts District[]
   schools   School[]
   students  StudentProfile[]
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([countryId, status])
 }
@@ -399,6 +480,9 @@ model District {
   blocks   Block[]
   schools  School[]
   students StudentProfile[]
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([stateId, status])
 }
@@ -418,6 +502,9 @@ model Block {
   clusters Cluster[]
   schools  School[]
   students StudentProfile[]
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([districtId, status])
 }
@@ -434,6 +521,9 @@ model Cluster {
   block        Block         @relation(fields: [blockId], references: [id], onDelete: Restrict)
   villageWards VillageWard[]
   schools      School[]
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([blockId, status])
 }
@@ -450,6 +540,9 @@ model VillageWard {
 
   cluster Cluster  @relation(fields: [clusterId], references: [id], onDelete: Restrict)
   schools School[]
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([clusterId, status])
 }
@@ -489,6 +582,8 @@ model SchoolCategory {
   updatedAt DateTime     @updatedAt
 
   schools School[]
+  createdBy   String?
+  updatedBy   String?
 }
 
 model SchoolType {
@@ -500,6 +595,8 @@ model SchoolType {
   updatedAt DateTime     @updatedAt
 
   schools School[]
+  createdBy   String?
+  updatedBy   String?
 }
 
 model School {
@@ -582,6 +679,9 @@ model SchoolInfrastructure {
   devicesTotal         Int      @default(0)
   devicesWorking       Int      @default(0)
   updatedAt            DateTime @updatedAt
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 
   school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
 }
@@ -595,6 +695,10 @@ model SchoolFacility {
   updatedAt    DateTime @updatedAt
 
   school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@index([schoolId])
 }
@@ -617,6 +721,10 @@ model SchoolReadinessAssessment {
   assessedAt         DateTime        @default(now())
 
   school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@index([schoolId, assessedAt])
 }
@@ -644,6 +752,9 @@ model AcademicSession {
   classMappings      ClassSubjectMapping[]
   programmes         Programme[]
   contentItems       ContentItem[]
+  createdBy   String?
+  updatedBy   String?
+
 
   @@unique([organizationId, code])
   @@index([organizationId, isCurrent])
@@ -655,6 +766,8 @@ model EducationBoard {
   name      String
   status    RecordStatus @default(ACTIVE)
   createdAt DateTime     @default(now())
+  createdBy   String?
+  updatedBy   String?
 }
 
 model Medium {
@@ -663,6 +776,8 @@ model Medium {
   name      String
   status    RecordStatus @default(ACTIVE)
   createdAt DateTime     @default(now())
+  createdBy   String?
+  updatedBy   String?
 }
 
 model Language {
@@ -671,6 +786,8 @@ model Language {
   name      String
   status    RecordStatus @default(ACTIVE)
   createdAt DateTime     @default(now())
+  createdBy   String?
+  updatedBy   String?
 }
 
 model Grade {
@@ -691,6 +808,8 @@ model Grade {
   contentItems     ContentItem[]
   studentQuizzes   StudentQuiz[]
   studentHomeworks StudentHomework[]
+  createdBy   String?
+  updatedBy   String?
 }
 
 model Section {
@@ -707,6 +826,9 @@ model Section {
   grade              Grade                   @relation(fields: [gradeId], references: [id], onDelete: Restrict)
   enrollments        StudentEnrollment[]
   teacherAssignments TeacherClassAssignment[]
+  createdBy   String?
+  updatedBy   String?
+
 
   @@unique([schoolId, gradeId, name])
 }
@@ -719,6 +841,8 @@ model SubjectCategory {
   createdAt DateTime     @default(now())
 
   subjects Subject[]
+  createdBy   String?
+  updatedBy   String?
 }
 
 model SubjectType {
@@ -729,6 +853,8 @@ model SubjectType {
   createdAt DateTime     @default(now())
 
   subjects Subject[]
+  createdBy   String?
+  updatedBy   String?
 }
 
 model Subject {
@@ -739,6 +865,8 @@ model Subject {
   subjectTypeId String?
   status        RecordStatus @default(ACTIVE)
   createdAt     DateTime     @default(now())
+  createdBy   String?
+  updatedBy   String?
 
   category           SubjectCategory?          @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   subjectType        SubjectType?              @relation(fields: [subjectTypeId], references: [id], onDelete: SetNull)
@@ -765,6 +893,9 @@ model AcademicCalendarEvent {
   createdAt         DateTime @default(now())
 
   academicSession AcademicSession @relation(fields: [academicSessionId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([academicSessionId, startDate])
 }
@@ -780,6 +911,10 @@ model ClassSubjectMapping {
   academicSession AcademicSession @relation(fields: [academicSessionId], references: [id], onDelete: Restrict)
   grade           Grade           @relation(fields: [gradeId], references: [id], onDelete: Restrict)
   subject         Subject         @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@unique([academicSessionId, gradeId, subjectId])
 }
@@ -817,6 +952,8 @@ model StudentProfile {
   status            RecordStatus @default(ACTIVE)
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
+  createdBy   String?
+  updatedBy   String?
 
   state              State?                   @relation(fields: [stateId], references: [id], onDelete: SetNull)
   district           District?                @relation(fields: [districtId], references: [id], onDelete: SetNull)
@@ -850,6 +987,9 @@ model StudentSubjectMapping {
   student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
   grade   Grade          @relation(fields: [gradeId], references: [id], onDelete: Restrict)
   subject Subject        @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+
 
   @@unique([studentId, subjectId])
   @@index([gradeId, subjectId])
@@ -872,6 +1012,9 @@ model StudentIdentityDocument {
   updatedAt         DateTime @updatedAt
 
   student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([studentId, docType])
   @@index([idNumberHash])
@@ -888,6 +1031,8 @@ model GuardianProfile {
   updatedAt          DateTime     @updatedAt
 
   students StudentGuardianLink[]
+  createdBy   String?
+  updatedBy   String?
 }
 
 model StudentGuardianLink {
@@ -899,6 +1044,9 @@ model StudentGuardianLink {
 
   student  StudentProfile  @relation(fields: [studentId], references: [id], onDelete: Restrict)
   guardian GuardianProfile @relation(fields: [guardianId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+
 
   @@unique([studentId, guardianId])
 }
@@ -922,6 +1070,9 @@ model StudentEnrollment {
   academicSession AcademicSession @relation(fields: [academicSessionId], references: [id], onDelete: Restrict)
   grade           Grade           @relation(fields: [gradeId], references: [id], onDelete: Restrict)
   section         Section?        @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([schoolId, academicSessionId, gradeId, status])
   @@index([studentId, academicSessionId])
@@ -940,6 +1091,9 @@ model SchoolTransfer {
   student    StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
   fromSchool School         @relation("TransferFrom", fields: [fromSchoolId], references: [id], onDelete: Restrict)
   toSchool   School         @relation("TransferTo", fields: [toSchoolId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([studentId])
 }
@@ -957,6 +1111,8 @@ model Designation {
   createdAt DateTime     @default(now())
 
   teachers TeacherProfile[]
+  createdBy   String?
+  updatedBy   String?
 }
 
 model TeacherProfile {
@@ -968,6 +1124,8 @@ model TeacherProfile {
   status        RecordStatus @default(ACTIVE)
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
+  createdBy   String?
+  updatedBy   String?
 
   designation       Designation               @relation(fields: [designationId], references: [id], onDelete: Restrict)
   deployments       TeacherDeployment[]
@@ -990,6 +1148,9 @@ model TeacherDeployment {
   teacher         TeacherProfile  @relation(fields: [teacherId], references: [id], onDelete: Restrict)
   school          School          @relation(fields: [schoolId], references: [id], onDelete: Restrict)
   academicSession AcademicSession @relation(fields: [academicSessionId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([schoolId, academicSessionId, status])
 }
@@ -1001,6 +1162,10 @@ model TeacherSubjectAllocation {
 
   teacher TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Restrict)
   subject Subject        @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@unique([teacherId, subjectId])
 }
@@ -1015,6 +1180,9 @@ model TeacherClassAssignment {
 
   teacher TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Restrict)
   section Section        @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+
 
   @@unique([teacherId, sectionId])
 }
@@ -1036,6 +1204,9 @@ model CurriculumVersion {
   subject         Subject                   @relation(fields: [subjectId], references: [id], onDelete: Restrict)
   chapters        Chapter[]
   approvalHistory AcademicApprovalHistory[]
+  createdBy   String?
+  updatedBy   String?
+
 
   @@unique([subjectId, versionCode])
 }
@@ -1046,6 +1217,8 @@ model Chapter {
   chapterOrder        Int
   title               String
   createdAt           DateTime @default(now())
+  createdBy   String?
+  updatedBy   String?
 
   curriculumVersion CurriculumVersion @relation(fields: [curriculumVersionId], references: [id], onDelete: Restrict)
   learningOutcomes  LearningOutcome[]
@@ -1059,6 +1232,8 @@ model Competency {
   domain      String
   status      RecordStatus @default(ACTIVE)
   createdAt   DateTime     @default(now())
+  createdBy   String?
+  updatedBy   String?
 
   subject        Subject                  @relation(fields: [subjectId], references: [id], onDelete: Restrict)
   outcomes       LearningOutcome[]
@@ -1075,6 +1250,10 @@ model CompetencyPrerequisite {
 
   competency   Competency @relation("CompMain", fields: [competencyId], references: [id], onDelete: Restrict)
   prerequisite Competency @relation("CompPrereq", fields: [prerequisiteId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@unique([competencyId, prerequisiteId])
 }
@@ -1086,6 +1265,8 @@ model LearningOutcome {
   code         String   @unique
   description  String
   createdAt    DateTime @default(now())
+  createdBy   String?
+  updatedBy   String?
 
   chapter    Chapter    @relation(fields: [chapterId], references: [id], onDelete: Restrict)
   competency Competency @relation(fields: [competencyId], references: [id], onDelete: Restrict)
@@ -1098,6 +1279,8 @@ model AcademicApprovalHistory {
   decision            ApprovalStatus
   remarks             String?
   decidedAt           DateTime       @default(now())
+  createdBy   String?
+  createdAt   DateTime @default(now())
 
   curriculumVersion CurriculumVersion @relation(fields: [curriculumVersionId], references: [id], onDelete: Restrict)
 }
@@ -1113,6 +1296,8 @@ model Course {
   title     String
   status    RecordStatus @default(ACTIVE)
   createdAt DateTime     @default(now())
+  createdBy   String?
+  updatedBy   String?
 
   subject     Subject            @relation(fields: [subjectId], references: [id], onDelete: Restrict)
   sections    CourseSection[]
@@ -1125,6 +1310,9 @@ model CourseSection {
   courseId     String
   sectionOrder Int
   title        String
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 
   course  Course   @relation(fields: [courseId], references: [id], onDelete: Restrict)
   lessons Lesson[]
@@ -1136,6 +1324,9 @@ model Lesson {
   lessonOrder     Int
   title           String
   durationMinutes Int    @default(15)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 
   courseSection CourseSection      @relation(fields: [courseSectionId], references: [id], onDelete: Restrict)
   resources     LearningResource[]
@@ -1151,6 +1342,8 @@ model LearningResource {
   title        String
   storageKey   String?
   createdAt    DateTime @default(now())
+  createdBy   String?
+  updatedBy   String?
 
   lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Restrict)
 }
@@ -1163,6 +1356,10 @@ model CourseEnrollment {
 
   course  Course         @relation(fields: [courseId], references: [id], onDelete: Restrict)
   student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@unique([courseId, studentId])
 }
@@ -1177,6 +1374,10 @@ model LessonProgress {
 
   lesson  Lesson         @relation(fields: [lessonId], references: [id], onDelete: Restrict)
   student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@unique([lessonId, studentId])
 }
@@ -1187,6 +1388,8 @@ model Assignment {
   title     String
   dueDate   DateTime?
   createdAt DateTime @default(now())
+  createdBy   String?
+  updatedBy   String?
 
   course      Course                 @relation(fields: [courseId], references: [id], onDelete: Restrict)
   submissions AssignmentSubmission[]
@@ -1201,6 +1404,10 @@ model AssignmentSubmission {
 
   assignment Assignment     @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
   student    StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@unique([assignmentId, studentId])
 }
@@ -1213,6 +1420,9 @@ model LearningActivityEvent {
   occurredAt DateTime @default(now())
 
   student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@index([studentId, occurredAt])
 }
@@ -1229,6 +1439,8 @@ model QuestionBank {
   createdAt DateTime     @default(now())
 
   questions Question[]
+  createdBy   String?
+  updatedBy   String?
 }
 
 model Question {
@@ -1237,6 +1449,8 @@ model Question {
   questionType   String       // MCQ, SHORT_ANSWER, DIAGNOSTIC
   status         RecordStatus @default(ACTIVE)
   createdAt      DateTime     @default(now())
+  createdBy   String?
+  updatedBy   String?
 
   bank     QuestionBank      @relation(fields: [questionBankId], references: [id], onDelete: Restrict)
   versions QuestionVersion[]
@@ -1252,6 +1466,9 @@ model QuestionVersion {
 
   question Question         @relation(fields: [questionId], references: [id], onDelete: Restrict)
   options  QuestionOption[]
+  createdBy   String?
+  updatedBy   String?
+
 
   @@unique([questionId, versionNumber])
 }
@@ -1261,6 +1478,9 @@ model QuestionOption {
   questionVersionId String
   label             String
   isCorrect         Boolean @default(false)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 
   questionVersion QuestionVersion @relation(fields: [questionVersionId], references: [id], onDelete: Restrict)
 }
@@ -1277,6 +1497,8 @@ model Assessment {
   attempts     AssessmentAttempt[]
   scoringRules ScoringRule[]
   siosUnit     SiosUnit?
+  createdBy   String?
+  updatedBy   String?
 }
 
 model AssessmentSection {
@@ -1284,6 +1506,9 @@ model AssessmentSection {
   assessmentId String
   title        String
   sectionOrder Int
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 
   assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
 }
@@ -1293,6 +1518,9 @@ model ScoringRule {
   assessmentId String
   ruleName     String
   passThreshold Float @default(60)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 
   assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
 }
@@ -1309,6 +1537,9 @@ model AssessmentAttempt {
   student           StudentProfile       @relation(fields: [studentId], references: [id], onDelete: Restrict)
   responses         AssessmentResponse[]
   competencyResults CompetencyResult[]
+  createdBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@index([studentId, assessmentId])
 }
@@ -1319,6 +1550,8 @@ model AssessmentResponse {
   questionId String
   answerJson Json
   isCorrect  Boolean @default(false)
+  createdBy   String?
+  createdAt   DateTime @default(now())
 
   attempt AssessmentAttempt @relation(fields: [attemptId], references: [id], onDelete: Restrict)
 }
@@ -1328,6 +1561,8 @@ model CompetencyResult {
   attemptId    String
   competencyId String
   masteryPct   Float
+  createdBy   String?
+  createdAt   DateTime @default(now())
 
   attempt AssessmentAttempt @relation(fields: [attemptId], references: [id], onDelete: Restrict)
 }
@@ -1341,6 +1576,9 @@ model StudentLearningProfile {
   studentId         String   @unique
   preferredPace     String   @default("BALANCED")
   updatedAt         DateTime @updatedAt
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 
   student        StudentProfile            @relation(fields: [studentId], references: [id], onDelete: Restrict)
   masteryRecords CompetencyMasteryRecord[]
@@ -1358,6 +1596,10 @@ model CompetencyMasteryRecord {
   learningProfile StudentLearningProfile @relation(fields: [learningProfileId], references: [id], onDelete: Restrict)
   competency      Competency             @relation(fields: [competencyId], references: [id], onDelete: Restrict)
   evidence        MasteryEvidence[]
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@unique([learningProfileId, competencyId])
 }
@@ -1368,6 +1610,8 @@ model MasteryEvidence {
   sourceType      String   // BASELINE, PRACTICE, INDEPENDENT_VERIFICATION
   score           Float
   recordedAt      DateTime @default(now())
+  createdBy   String?
+  createdAt   DateTime @default(now())
 
   masteryRecord CompetencyMasteryRecord @relation(fields: [masteryRecordId], references: [id], onDelete: Restrict)
 }
@@ -1378,6 +1622,8 @@ model LearningPath {
   trackType         String   // FOUNDATIONAL_TRACK, CURRENT_SYLLABUS_TRACK
   status            RecordStatus @default(ACTIVE)
   createdAt         DateTime @default(now())
+  createdBy   String?
+  updatedBy   String?
 
   learningProfile StudentLearningProfile @relation(fields: [learningProfileId], references: [id], onDelete: Restrict)
   activities      LearningPathActivity[]
@@ -1389,6 +1635,9 @@ model LearningPathActivity {
   stepOrder      Int
   activityTitle  String
   status         String @default("PENDING")
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 
   learningPath LearningPath @relation(fields: [learningPathId], references: [id], onDelete: Restrict)
 }
@@ -1400,6 +1649,9 @@ model LearningGap {
   severity     String   @default("MODERATE")
   status       String   @default("OPEN")
   detectedAt   DateTime @default(now())
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 
   student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
   competency    Competency     @relation(fields: [competencyId], references: [id], onDelete: Restrict)
@@ -1412,6 +1664,8 @@ model GapEvidence {
   learningGapId String
   summary       String
   recordedAt    DateTime @default(now())
+  createdBy   String?
+  createdAt   DateTime @default(now())
 
   learningGap LearningGap @relation(fields: [learningGapId], references: [id], onDelete: Restrict)
 }
@@ -1423,6 +1677,8 @@ model RecoveryPlan {
   title         String
   status        String   @default("ACTIVE")
   createdAt     DateTime @default(now())
+  createdBy   String?
+  updatedBy   String?
 
   student       StudentProfile       @relation(fields: [studentId], references: [id], onDelete: Restrict)
   learningGap   LearningGap          @relation(fields: [learningGapId], references: [id], onDelete: Restrict)
@@ -1436,6 +1692,8 @@ model LearningIntervention {
   title          String
   status         String   @default("ACTIVE")
   createdAt      DateTime @default(now())
+  createdBy   String?
+  updatedBy   String?
 
   recoveryPlan RecoveryPlan @relation(fields: [recoveryPlanId], references: [id], onDelete: Restrict)
 }
@@ -1445,6 +1703,8 @@ model ReassessmentRecord {
   recoveryPlanId String
   score          Float
   assessedAt     DateTime @default(now())
+  createdBy   String?
+  createdAt   DateTime @default(now())
 
   recoveryPlan  RecoveryPlan                  @relation(fields: [recoveryPlanId], references: [id], onDelete: Restrict)
   verifications RetentionVerificationRecord[]
@@ -1456,6 +1716,8 @@ model RetentionVerificationRecord {
   retentionConfirmed Boolean
   verifiedScore      Float
   verifiedAt         DateTime @default(now())
+  createdBy   String?
+  createdAt   DateTime @default(now())
 
   reassessment ReassessmentRecord @relation(fields: [reassessmentId], references: [id], onDelete: Restrict)
 }
@@ -1487,6 +1749,9 @@ model Programme {
   milestones      ProgrammeMilestone[]
   monitoringLogs  ProgrammeMonitoringRecord[]
   issues          ProgrammeIssue[]
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([organizationId, academicSessionId, status])
 }
@@ -1495,6 +1760,9 @@ model ProgrammeObjective {
   id          String @id @default(cuid())
   programmeId String
   description String
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 
   programme Programme @relation(fields: [programmeId], references: [id], onDelete: Restrict)
 }
@@ -1505,6 +1773,9 @@ model ProgrammeCoverage {
   level       HierarchyLevelType
   unitId      String
   unitName    String
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 
   programme Programme @relation(fields: [programmeId], references: [id], onDelete: Restrict)
 }
@@ -1513,6 +1784,9 @@ model ProgrammeTargetGroup {
   id          String @id @default(cuid())
   programmeId String
   groupLabel  String
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 
   programme Programme @relation(fields: [programmeId], references: [id], onDelete: Restrict)
 }
@@ -1526,6 +1800,10 @@ model SchoolProgrammeParticipation {
 
   school    School    @relation(fields: [schoolId], references: [id], onDelete: Restrict)
   programme Programme @relation(fields: [programmeId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@unique([schoolId, programmeId])
 }
@@ -1538,6 +1816,9 @@ model ProgrammeMilestone {
   completionPct Int       @default(0)
   status        String    @default("PENDING")
   updatedAt     DateTime  @updatedAt
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 
   programme Programme @relation(fields: [programmeId], references: [id], onDelete: Restrict)
 }
@@ -1548,6 +1829,9 @@ model ProgrammeMonitoringRecord {
   summary     String
   recordedBy  String
   recordedAt  DateTime @default(now())
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 
   programme Programme @relation(fields: [programmeId], references: [id], onDelete: Restrict)
 }
@@ -1562,6 +1846,9 @@ model ProgrammeIssue {
   status      String   @default("OPEN")
   reportedAt  DateTime @default(now())
   resolvedAt  DateTime?
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 
   programme Programme @relation(fields: [programmeId], references: [id], onDelete: Restrict)
 }
@@ -1583,6 +1870,9 @@ model Device {
 
   school      School             @relation(fields: [schoolId], references: [id], onDelete: Restrict)
   allocations DeviceAllocation[]
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([schoolId, status])
 }
@@ -1594,6 +1884,9 @@ model DeviceAllocation {
   allocatedBy String
   allocatedAt DateTime  @default(now())
   returnedAt  DateTime?
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 
   device Device @relation(fields: [deviceId], references: [id], onDelete: Restrict)
 }
@@ -1614,6 +1907,8 @@ model TeacherTrainingBatch {
   updatedAt       DateTime @updatedAt
 
   enrollments TeacherTrainingEnrollment[]
+  createdBy   String?
+  updatedBy   String?
 }
 
 model TeacherTrainingEnrollment {
@@ -1625,6 +1920,10 @@ model TeacherTrainingEnrollment {
 
   batch   TeacherTrainingBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
   teacher TeacherProfile       @relation(fields: [teacherId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@unique([batchId, teacherId])
 }
@@ -1643,6 +1942,9 @@ model FieldVisit {
   createdAt          DateTime @default(now())
 
   school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([schoolId, visitDate])
 }
@@ -1662,6 +1964,9 @@ model Grievance {
   updatedAt       DateTime @updatedAt
 
   school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([status, priority])
 }
@@ -1680,6 +1985,8 @@ model HelpdeskTicket {
   resolvedAt    DateTime?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+  createdBy   String?
+  updatedBy   String?
 
   school School? @relation(fields: [schoolId], references: [id], onDelete: Restrict)
 }
@@ -1696,6 +2003,9 @@ model Circular {
   publishedAt DateTime @default(now())
 
   acknowledgments CircularAcknowledgment[]
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 }
 
 model CircularAcknowledgment {
@@ -1706,6 +2016,9 @@ model CircularAcknowledgment {
   acknowledgedAt DateTime @default(now())
 
   circular Circular @relation(fields: [circularId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@unique([circularId, schoolId])
 }
@@ -1724,6 +2037,10 @@ model ApprovalWorkflow {
   reviewerNote  String?
   submittedAt   DateTime       @default(now())
   decidedAt     DateTime?
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@index([status, entityType])
 }
@@ -1764,6 +2081,7 @@ model MasterActivityHistory {
   action         String
   summary        String
   createdAt      DateTime @default(now())
+  createdBy   String?
 
   masterRecord MasterRecord @relation(fields: [masterRecordId], references: [id], onDelete: Restrict)
 }
@@ -1784,6 +2102,8 @@ model AuditLog {
 
   organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdBy   String?
+
 
   @@index([organizationId, module, createdAt])
   @@index([userId, createdAt])
@@ -1796,6 +2116,8 @@ model ConsentRecord {
   granted     Boolean
   policyVersion String
   recordedAt  DateTime @default(now())
+  createdBy   String?
+  createdAt   DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
 }
@@ -1810,6 +2132,9 @@ model DataAccessLog {
   accessedAt   DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@index([userId, accessedAt])
 }
@@ -1825,6 +2150,9 @@ model ReportConfiguration {
 
   organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   exportJobs   ReportExportJob[]
+  createdBy   String?
+  updatedBy   String?
+
 
   @@unique([organizationId, reportKey])
 }
@@ -1837,6 +2165,7 @@ model ReportExportJob {
   status                String   @default("COMPLETED")
   fileStorageKey        String?
   createdAt             DateTime @default(now())
+  createdBy   String?
 
   reportConfig ReportConfiguration @relation(fields: [reportConfigurationId], references: [id], onDelete: Restrict)
 }
@@ -1855,6 +2184,10 @@ model DataQualityIssue {
   resolvedAt     DateTime?
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@index([organizationId, status])
 }
@@ -1873,6 +2206,7 @@ model BulkImportJob {
   status         String
   uploadedBy     String
   createdAt      DateTime @default(now())
+  createdBy   String?
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 }
@@ -1889,8 +2223,8 @@ model NotificationRecord {
   customFields   Json?
   linkUrl        String?
   readAt         DateTime?
-  createdById    String?
-  updatedById    String?
+  createdBy      String?
+  updatedBy      String?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @default(now()) @updatedAt
 
@@ -1905,8 +2239,8 @@ model NotificationRecord {
 model NotificationBroadcast {
   id               String   @id @default(cuid())
   organizationId   String
-  createdById      String?
-  updatedById      String?
+  createdBy      String?
+  updatedBy      String?
   broadcastType    String
   title            String
   description      String
@@ -1914,7 +2248,6 @@ model NotificationBroadcast {
   targetRoleCodes  String[]
   customFields     Json?
   createdAt        DateTime @default(now())
-  updatedAt        DateTime @default(now()) @updatedAt
 
   notifications NotificationRecord[]
 
@@ -1931,6 +2264,8 @@ model AiConversation {
   userId       String
   contextScope String
   createdAt    DateTime @default(now())
+  createdBy   String?
+  updatedBy   String?
 
   user     User        @relation(fields: [userId], references: [id], onDelete: Restrict)
   messages AiMessage[]
@@ -1943,6 +2278,7 @@ model AiMessage {
   content        String
   isSimulated    Boolean  @default(true)
   createdAt      DateTime @default(now())
+  createdBy   String?
 
   conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Restrict)
   feedback     AiFeedback[]
@@ -1957,6 +2293,8 @@ model ApprovedKnowledgeSource {
   createdAt   DateTime     @default(now())
 
   reviews AiAcademicReview[]
+  createdBy   String?
+  updatedBy   String?
 }
 
 model AiFeedback {
@@ -1965,6 +2303,7 @@ model AiFeedback {
   helpful     Boolean
   notes       String?
   createdAt   DateTime @default(now())
+  createdBy   String?
 
   aiMessage AiMessage @relation(fields: [aiMessageId], references: [id], onDelete: Restrict)
 }
@@ -1976,6 +2315,8 @@ model AiModelConfig {
   enabled     Boolean      @default(false)
   status      RecordStatus @default(INACTIVE)
   createdAt   DateTime     @default(now())
+  createdBy   String?
+  updatedBy   String?
 }
 
 model AiUsageRecord {
@@ -1983,6 +2324,8 @@ model AiUsageRecord {
   module      String
   tokensUsed  Int      @default(0)
   recordedAt  DateTime @default(now())
+  createdBy   String?
+  createdAt   DateTime @default(now())
 }
 
 model AiAcademicReview {
@@ -1992,6 +2335,9 @@ model AiAcademicReview {
   status            ApprovalStatus @default(PENDING)
   notes             String?
   reviewedAt        DateTime       @default(now())
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 
   knowledgeSource ApprovedKnowledgeSource @relation(fields: [knowledgeSourceId], references: [id], onDelete: Restrict)
 }
@@ -2020,6 +2366,9 @@ model SiosApplication {
 
   student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
   school  School         @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([schoolId, status])
 }
@@ -2032,6 +2381,9 @@ model SiosUnit {
   status       SiosUnitStatus @default(DRAFT)
   reviewedAt   DateTime?
   publishedAt  DateTime?
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 
   lesson     Lesson     @relation(fields: [lessonId], references: [id], onDelete: Restrict)
   assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
@@ -2045,6 +2397,10 @@ model SiosAttendance {
 
   student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
   lesson  Lesson         @relation(fields: [lessonId], references: [id], onDelete: Restrict)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@unique([studentId, lessonId])
 }
@@ -2067,6 +2423,9 @@ model PortalSubjectPack {
   reviewStage       String
   slaDays           Int
   sortOrder         Int      @default(0)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 }
 
 model PortalEnrolment {
@@ -2086,6 +2445,9 @@ model PortalEnrolment {
   mobileUserId         String?  @unique
   mobileDobEncrypted   String?
   mobileDocumentEncrypted String?
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
   mobileUser              User? @relation(fields: [mobileUserId], references: [id], onDelete: Cascade)
 }
 
@@ -2102,6 +2464,8 @@ model SiosMobileOtp {
   usedAt          DateTime?
   grantHash       String?  @unique
   grantExpiresAt  DateTime?
+  createdBy   String?
+  createdAt   DateTime @default(now())
 }
 
 model PortalAnnouncement {
@@ -2111,6 +2475,8 @@ model PortalAnnouncement {
   date      String
   body      String
   createdAt DateTime @default(now())
+  createdBy   String?
+  updatedBy   String?
 }
 
 model PortalForumThread {
@@ -2120,6 +2486,8 @@ model PortalForumThread {
   subject     String
   repliesJson Json
   createdAt   DateTime @default(now())
+  createdBy   String?
+  updatedBy   String?
 }
 
 model PortalFaq {
@@ -2128,6 +2496,9 @@ model PortalFaq {
   q         String
   a         String
   sortOrder Int    @default(0)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 }
 
 model PortalHelpdeskTicket {
@@ -2145,6 +2516,8 @@ model PortalHelpdeskTicket {
   slaDueHours    Int      @default(48)
   resolvedHours  Int?
   createdAt      DateTime @default(now())
+  createdBy   String?
+  updatedBy   String?
 }
 
 model PortalAssignment {
@@ -2155,12 +2528,17 @@ model PortalAssignment {
   hintsJson     Json
   questionsJson Json
   createdAt     DateTime @default(now())
+  createdBy   String?
+  updatedBy   String?
 }
 
 model PortalSyncState {
   key        String   @id
   lastSyncAt DateTime @default(now())
   metadata   Json?
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
 }
 
 model RegistrationFormConfig {
@@ -2170,6 +2548,7 @@ model RegistrationFormConfig {
   updatedBy String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  createdBy   String?
 }
 
 model ContentCategory {
@@ -2183,6 +2562,8 @@ model ContentCategory {
   updatedAt   DateTime     @updatedAt
 
   contentItems ContentItem[]
+  createdBy   String?
+  updatedBy   String?
 }
 
 model ContentType {
@@ -2196,6 +2577,8 @@ model ContentType {
   updatedAt         DateTime     @updatedAt
 
   contentItems ContentItem[]
+  createdBy   String?
+  updatedBy   String?
 }
 
 model SyllabusChapter {
@@ -2218,6 +2601,9 @@ model SyllabusChapter {
   contentItems     ContentItem[]
   studentQuizzes   StudentQuiz[]
   studentHomeworks StudentHomework[]
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([gradeId, subjectId, displayOrder])
 }
@@ -2238,6 +2624,9 @@ model SyllabusTopic {
   subtopics        SyllabusSubtopic[]
   learningOutcomes SyllabusLearningOutcome[]
   contentItems     ContentItem[]
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([chapterId, displayOrder])
 }
@@ -2257,6 +2646,9 @@ model SyllabusSubtopic {
   topic            SyllabusTopic             @relation(fields: [topicId], references: [id], onDelete: Cascade)
   learningOutcomes SyllabusLearningOutcome[]
   contentItems     ContentItem[]
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([topicId, displayOrder])
 }
@@ -2282,6 +2674,9 @@ model SyllabusLearningOutcome {
   topic        SyllabusTopic?           @relation(fields: [topicId], references: [id], onDelete: SetNull)
   subtopic     SyllabusSubtopic?        @relation(fields: [subtopicId], references: [id], onDelete: SetNull)
   contentLinks ContentLearningOutcome[]
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([gradeId, subjectId])
 }
@@ -2326,6 +2721,8 @@ model ContentItem {
   contentType      ContentType?             @relation(fields: [contentTypeId], references: [id], onDelete: SetNull)
   versions         ContentVersion[]
   learningOutcomes ContentLearningOutcome[]
+  updatedBy   String?
+
 
   @@index([gradeId, subjectId, reviewStage])
   @@index([academicSessionId])
@@ -2338,6 +2735,9 @@ model ContentLearningOutcome {
 
   contentItem     ContentItem             @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
   learningOutcome SyllabusLearningOutcome @relation(fields: [learningOutcomeId], references: [id], onDelete: Cascade)
+  createdBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@unique([contentItemId, learningOutcomeId])
 }
@@ -2356,6 +2756,8 @@ model ContentVersion {
   createdAt     DateTime @default(now())
 
   contentItem ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+  createdBy   String?
+
 
   @@index([contentItemId, versionNumber])
 }
@@ -2387,6 +2789,8 @@ model StudentQuiz {
   school    School?               @relation(fields: [schoolId], references: [id], onDelete: SetNull)
   questions StudentQuizQuestion[]
   attempts  StudentQuizAttempt[]
+  updatedBy   String?
+
 
   @@index([gradeId, subjectId, status])
   @@index([schoolId])
@@ -2404,6 +2808,9 @@ model StudentQuizQuestion {
   createdAt    DateTime @default(now())
 
   quiz StudentQuiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  createdBy   String?
+  updatedBy   String?
+
 
   @@index([quizId, displayOrder])
 }
@@ -2421,6 +2828,9 @@ model StudentQuizAttempt {
   submittedAt DateTime @default(now())
 
   quiz StudentQuiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  createdBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@index([quizId, userId])
   @@index([userId, submittedAt])
@@ -2447,6 +2857,8 @@ model StudentHomework {
   chapter     SyllabusChapter?            @relation(fields: [chapterId], references: [id], onDelete: SetNull)
   school      School?                     @relation(fields: [schoolId], references: [id], onDelete: SetNull)
   submissions StudentHomeworkSubmission[]
+  updatedBy   String?
+
 
   @@index([gradeId, subjectId, status])
   @@index([schoolId])
@@ -2469,6 +2881,10 @@ model StudentHomeworkSubmission {
   updatedAt      DateTime  @updatedAt
 
   homework StudentHomework @relation(fields: [homeworkId], references: [id], onDelete: Cascade)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+
 
   @@unique([homeworkId, userId])
   @@index([userId, status])

@@ -30,6 +30,7 @@ import { openPilotDatabase } from './sios/pilotDb.js'
 import { createPilotRouter } from './sios/pilotRouter.js'
 
 const app = express()
+app.set('trust proxy', 1)
 const port = Number(process.env.PORT ?? 4000)
 const host = process.env.HOST
 const corsOrigins = (process.env.CORS_ORIGIN ?? 'http://localhost:8080,http://[::1]:8080')

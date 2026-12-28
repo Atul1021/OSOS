@@ -329,14 +329,44 @@ export interface ActiveSessionItem {
   id: string
   userAgent: string
   ipAddress: string
+  deviceType?: string
+  osName?: string
+  browserName?: string
+  lastActivityAt?: string
   createdAt: string
   expiresAt: string
   isCurrent: boolean
 }
 
+export interface LoginHistoryItem {
+  id: string
+  roleCode: string | null
+  loginStatus: string
+  failureReason: string | null
+  authMethod: string
+  ipAddress: string | null
+  deviceType: string | null
+  osName: string | null
+  osVersion: string | null
+  browserName: string | null
+  browserVersion: string | null
+  isActive: boolean
+  loggedInAt: string
+  lastActivityAt: string
+  loggedOutAt: string | null
+  logoutReason: string | null
+}
+
 export async function fetchSessionsApi(): Promise<ActiveSessionItem[]> {
   const res = await apiGet<{ ok: true; items: ActiveSessionItem[] }>('/api/auth/sessions')
   return res.items
+}
+
+export async function fetchLoginHistoryApi(page = 1, pageSize = 10): Promise<{ total: number; items: LoginHistoryItem[] }> {
+  const res = await apiGet<{ ok: true; total: number; items: LoginHistoryItem[] }>(
+    `/api/auth/login-history?page=${page}&pageSize=${pageSize}`,
+  )
+  return { total: res.total, items: res.items }
 }
 
 export async function revokeSessionApi(sessionId: string): Promise<void> {
