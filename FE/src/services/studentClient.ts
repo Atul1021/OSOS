@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPost } from './apiClient'
+import { apiDelete, apiGet, apiPatch, apiPost } from './apiClient'
 
 export interface StudentWorkspaceProfile {
   fullName: string
@@ -85,6 +85,7 @@ export interface StudentQuizSummary {
 export interface StudentQuizDetail extends StudentQuizSummary {
   questions: Array<{
     id: string
+    questionType?: 'SINGLE_CHOICE' | 'MULTI_CHOICE' | 'TEXT'
     displayOrder: number
     prompt: string
     options: string[]
@@ -171,10 +172,20 @@ export async function fetchStudentQuizDetailApi(id: string): Promise<{ item: Stu
 
 export async function submitStudentQuizAttemptApi(
   id: string,
-  answers: number[],
+  answers: Array<number | number[] | string>,
 ): Promise<{
   attempt: { id: string; score: number; totalMarks: number; percentage: number; passed: boolean }
-  breakdown: Array<{ questionId: string; selectedIndex: number; correctIndex: number; isCorrect: boolean; explanation: string | null }>
+  breakdown: Array<{
+    questionId: string
+    questionType?: string
+    selectedAnswer?: number | number[] | string | null
+    selectedIndex: number
+    correctIndex: number
+    correctIndices?: number[] | null
+    expectedAnswer?: string | null
+    isCorrect: boolean
+    explanation: string | null
+  }>
 }> {
   return apiPost(`/api/student/quizzes/${id}/attempt`, { answers })
 }
@@ -235,11 +246,34 @@ export async function createManageQuizApi(payload: {
   gradeId: string
   subjectId: string
   chapterId?: string | null
+  topicId?: string | null
   durationMins: number
   passingPercent: number
   dueDate?: string | null
   status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED'
-  questions: Array<{ prompt: string; options: string[]; correctIndex: number; marks: number; explanation?: string }>
+  uniformMarks?: number | null
+  autoSelect?: {
+    enabled: boolean
+    count: number
+    questionBankId?: string | null
+    subjectId?: string | null
+    chapterId?: string | null
+    topicId?: string | null
+    difficulty?: string | null
+  }
+  selectedBankQuestions?: Array<{ questionId: string; marks?: number }>
+  questionIds?: string[]
+  saveToBankId?: string | null
+  questions?: Array<{
+    questionType?: 'SINGLE_CHOICE' | 'MULTI_CHOICE' | 'TEXT'
+    prompt: string
+    options: string[]
+    correctIndex: number
+    correctIndices?: number[]
+    expectedAnswer?: string | null
+    marks: number
+    explanation?: string
+  }>
 }): Promise<{ item: any }> {
   return apiPost('/api/student/manage/quizzes', payload)
 }
@@ -292,4 +326,136 @@ export async function evaluateSubmissionApi(
   payload: { marksAwarded: number; feedback?: string; status: 'EVALUATED' | 'REVISION_NEEDED' },
 ): Promise<{ item: any }> {
   return apiPost(`/api/student/manage/submissions/${submissionId}/evaluate`, payload)
+}
+
+export interface QuestionBankItem {
+  id: string
+  code: string
+  title: string
+  description?: string | null
+  gradeId?: string | null
+  subjectId?: string | null
+  grade?: { id: string; name: string; code: string } | null
+  subject?: { id: string; name: string; code: string } | null
+  _count?: { questions: number }
+  createdAt: string
+}
+
+export interface QuestionBankQuestionItem {
+  id: string
+  questionBankId: string
+  bank?: { id: string; code: string; title: string; subjectId?: string | null; subject?: { id: string; name: string; code: string } | null } | null
+  questionType: 'SINGLE_CHOICE' | 'MULTI_CHOICE' | 'TEXT' | string
+  gradeId?: string | null
+  grade?: { id: string; name: string; code: string } | null
+  subjectId?: string | null
+  subject?: { id: string; name: string; code: string } | null
+  chapterId?: string | null
+  chapter?: { id: string; title: string } | null
+  topicId?: string | null
+  topic?: { id: string; title: string } | null
+  stem: string
+  difficulty: 'EASY' | 'MEDIUM' | 'HARD'
+  marks: number
+  explanation: string
+  options: string[]
+  correctIndex: number
+  correctIndices?: number[]
+  expectedAnswer?: string
+  versionNumber: number
+  createdAt: string
+}
+
+export async function fetchQuestionBanksApi(params?: {
+  q?: string
+  gradeId?: string
+  subjectId?: string
+}): Promise<{ items: QuestionBankItem[]; total: number }> {
+  const qs = new URLSearchParams()
+  if (params?.q) qs.set('q', params.q)
+  if (params?.gradeId) qs.set('gradeId', params.gradeId)
+  if (params?.subjectId) qs.set('subjectId', params.subjectId)
+  return apiGet(`/api/student/manage/question-banks?${qs.toString()}`)
+}
+
+export async function createQuestionBankApi(payload: {
+  title: string
+  description?: string
+  gradeId?: string | null
+  subjectId?: string | null
+}): Promise<{ item: QuestionBankItem }> {
+  return apiPost('/api/student/manage/question-banks', payload)
+}
+
+export async function deleteQuestionBankApi(id: string): Promise<{ ok: true }> {
+  return apiDelete(`/api/student/manage/question-banks/${id}`)
+}
+
+export async function fetchBankQuestionsApi(params?: {
+  q?: string
+  questionBankId?: string
+  gradeId?: string
+  subjectId?: string
+  chapterId?: string
+  topicId?: string
+  difficulty?: string
+  page?: number
+  pageSize?: number
+}): Promise<{ items: QuestionBankQuestionItem[]; total: number; page: number; pageSize: number }> {
+  const qs = new URLSearchParams()
+  if (params?.q) qs.set('q', params.q)
+  if (params?.questionBankId) qs.set('questionBankId', params.questionBankId)
+  if (params?.gradeId) qs.set('gradeId', params.gradeId)
+  if (params?.subjectId) qs.set('subjectId', params.subjectId)
+  if (params?.chapterId) qs.set('chapterId', params.chapterId)
+  if (params?.topicId) qs.set('topicId', params.topicId)
+  if (params?.difficulty) qs.set('difficulty', params.difficulty)
+  if (params?.page) qs.set('page', String(params.page))
+  if (params?.pageSize) qs.set('pageSize', String(params.pageSize))
+  return apiGet(`/api/student/manage/questions?${qs.toString()}`)
+}
+
+export async function createBankQuestionApi(payload: {
+  questionBankId: string
+  gradeId?: string | null
+  subjectId?: string | null
+  chapterId?: string | null
+  topicId?: string | null
+  questionType?: 'SINGLE_CHOICE' | 'MULTI_CHOICE' | 'TEXT'
+  stem: string
+  difficulty: 'EASY' | 'MEDIUM' | 'HARD'
+  marks: number
+  explanation?: string
+  options: string[]
+  correctIndex: number
+  correctIndices?: number[]
+  expectedAnswer?: string | null
+}): Promise<{ item: any }> {
+  return apiPost('/api/student/manage/questions', payload)
+}
+
+export async function updateBankQuestionApi(
+  id: string,
+  payload: {
+    questionBankId?: string
+    gradeId?: string | null
+    subjectId?: string | null
+    chapterId?: string | null
+    topicId?: string | null
+    questionType?: 'SINGLE_CHOICE' | 'MULTI_CHOICE' | 'TEXT'
+    stem: string
+    difficulty: 'EASY' | 'MEDIUM' | 'HARD'
+    marks: number
+    explanation?: string
+    options: string[]
+    correctIndex: number
+    correctIndices?: number[]
+    expectedAnswer?: string | null
+  },
+): Promise<{ item: any }> {
+  return apiPatch(`/api/student/manage/questions/${id}`, payload)
+}
+
+export async function deleteBankQuestionApi(id: string): Promise<{ ok: true }> {
+  return apiDelete(`/api/student/manage/questions/${id}`)
 }

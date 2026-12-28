@@ -222,6 +222,10 @@ function WorkspaceRouter() {
       return <ProgrammesPage />
     case 'quizzes-assignments':
       return <QuizzesAssignmentsPage />
+    case 'manage-quizzes':
+      return <QuizzesAssignmentsPage initialTab="quizzes" />
+    case 'manage-assignments':
+      return <QuizzesAssignmentsPage initialTab="assignments" />
     case 'school-readiness':
       return <OperationsPage initialSection="readiness" />
     case 'teacher-training':

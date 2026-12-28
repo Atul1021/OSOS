@@ -29,6 +29,8 @@ export const SIDEBAR_PERMISSION_MAP: Record<string, string> = {
   'Curriculum & Content': 'content:view',
   'Content Library': 'content:view',
   'Quizzes & Assignments': 'enrolment:view',
+  'Manage Quizzes': 'enrolment:view',
+  'Manage Assignments': 'enrolment:view',
   Programmes: 'programmes:view',
   'Teacher Training': 'training:view',
   Assessments: 'assessments:view',
@@ -62,6 +64,8 @@ export const ROUTE_PERMISSION_MAP: Record<string, string> = {
   'syllabus-hierarchy': 'syllabus:view',
   'content-library': 'content:view',
   'quizzes-assignments': 'enrolment:view',
+  'manage-quizzes': 'enrolment:view',
+  'manage-assignments': 'enrolment:view',
   'centre-approvals': 'schools:view',
 }
 

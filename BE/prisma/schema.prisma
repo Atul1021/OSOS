@@ -688,6 +688,8 @@ model Grade {
   contentItems     ContentItem[]
   studentQuizzes   StudentQuiz[]
   studentHomeworks StudentHomework[]
+  questionBanks    QuestionBank[]
+  bankQuestions    Question[]
 }
 
 model Section {
@@ -750,6 +752,8 @@ model Subject {
   contentItems       ContentItem[]
   studentQuizzes     StudentQuiz[]
   studentHomeworks   StudentHomework[]
+  questionBanks      QuestionBank[]
+  bankQuestions      Question[]
 }
 
 model AcademicCalendarEvent {
@@ -1219,33 +1223,56 @@ model LearningActivityEvent {
 // ============================================================================
 
 model QuestionBank {
-  id        String       @id @default(cuid())
-  code      String       @unique
-  title     String
-  status    RecordStatus @default(ACTIVE)
-  createdAt DateTime     @default(now())
+  id          String       @id @default(cuid())
+  code        String       @unique
+  title       String
+  description String?
+  gradeId     String?
+  subjectId   String?
+  createdBy   String?
+  status      RecordStatus @default(ACTIVE)
+  createdAt   DateTime     @default(now())
 
+  grade     Grade?     @relation(fields: [gradeId], references: [id], onDelete: SetNull)
+  subject   Subject?   @relation(fields: [subjectId], references: [id], onDelete: SetNull)
   questions Question[]
 }
 
 model Question {
   id             String       @id @default(cuid())
   questionBankId String
-  questionType   String       // MCQ, SHORT_ANSWER, DIAGNOSTIC
+  questionType   String       // SINGLE_CHOICE, MULTI_CHOICE, TEXT (also legacy MCQ, SHORT_ANSWER, DIAGNOSTIC)
+  gradeId        String?
+  subjectId      String?
+  chapterId      String?
+  topicId        String?
+  createdBy      String?
   status         RecordStatus @default(ACTIVE)
   createdAt      DateTime     @default(now())
 
   bank     QuestionBank      @relation(fields: [questionBankId], references: [id], onDelete: Restrict)
+  grade    Grade?            @relation(fields: [gradeId], references: [id], onDelete: SetNull)
+  subject  Subject?          @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  chapter  SyllabusChapter?  @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  topic    SyllabusTopic?    @relation(fields: [topicId], references: [id], onDelete: SetNull)
   versions QuestionVersion[]
+
+  @@index([questionBankId, status])
+  @@index([gradeId, subjectId])
 }
 
 model QuestionVersion {
-  id            String   @id @default(cuid())
-  questionId    String
-  versionNumber Int
-  stem          String
-  difficulty    String   @default("MEDIUM")
-  createdAt     DateTime @default(now())
+  id             String   @id @default(cuid())
+  questionId     String
+  versionNumber  Int
+  questionType   String   @default("SINGLE_CHOICE") // SINGLE_CHOICE, MULTI_CHOICE, TEXT
+  stem           String
+  difficulty     String   @default("MEDIUM")
+  marks          Int      @default(1)
+  correctIndices Json?    // number[] for MULTI_CHOICE
+  expectedAnswer String?  // string for TEXT
+  explanation    String?
+  createdAt      DateTime @default(now())
 
   question Question         @relation(fields: [questionId], references: [id], onDelete: Restrict)
   options  QuestionOption[]
@@ -2186,6 +2213,7 @@ model SyllabusChapter {
   contentItems     ContentItem[]
   studentQuizzes   StudentQuiz[]
   studentHomeworks StudentHomework[]
+  bankQuestions    Question[]
 
   @@index([gradeId, subjectId, displayOrder])
 }
@@ -2206,6 +2234,8 @@ model SyllabusTopic {
   subtopics        SyllabusSubtopic[]
   learningOutcomes SyllabusLearningOutcome[]
   contentItems     ContentItem[]
+  studentQuizzes   StudentQuiz[]
+  bankQuestions    Question[]
 
   @@index([chapterId, displayOrder])
 }
@@ -2340,6 +2370,7 @@ model StudentQuiz {
   gradeId        String
   subjectId      String
   chapterId      String?
+  topicId        String?
   schoolId       String?
   durationMins   Int              @default(15)
   passingPercent Int              @default(50)
@@ -2352,6 +2383,7 @@ model StudentQuiz {
   grade     Grade                 @relation(fields: [gradeId], references: [id], onDelete: Restrict)
   subject   Subject               @relation(fields: [subjectId], references: [id], onDelete: Restrict)
   chapter   SyllabusChapter?      @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  topic     SyllabusTopic?        @relation(fields: [topicId], references: [id], onDelete: SetNull)
   school    School?               @relation(fields: [schoolId], references: [id], onDelete: SetNull)
   questions StudentQuizQuestion[]
   attempts  StudentQuizAttempt[]
@@ -2361,15 +2393,19 @@ model StudentQuiz {
 }
 
 model StudentQuizQuestion {
-  id           String   @id @default(cuid())
-  quizId       String
-  displayOrder Int      @default(1)
-  prompt       String
-  options      Json     // string[]
-  correctIndex Int      @default(0)
-  marks        Int      @default(1)
-  explanation  String?
-  createdAt    DateTime @default(now())
+  id               String   @id @default(cuid())
+  quizId           String
+  sourceQuestionId String?
+  questionType     String   @default("SINGLE_CHOICE") // SINGLE_CHOICE, MULTI_CHOICE, TEXT
+  displayOrder     Int      @default(1)
+  prompt           String
+  options          Json     // string[]
+  correctIndex     Int      @default(0)
+  correctIndices   Json?    // number[] for MULTI_CHOICE
+  expectedAnswer   String?  // string for TEXT
+  marks            Int      @default(1)
+  explanation      String?
+  createdAt        DateTime @default(now())
 
   quiz StudentQuiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
 

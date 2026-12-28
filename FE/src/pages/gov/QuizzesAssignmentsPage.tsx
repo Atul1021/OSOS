@@ -3,8 +3,11 @@ import { createPortal } from 'react-dom'
 import {
   CheckCircle2,
   ClipboardCheck,
+  Database,
   FileText,
+  FolderPlus,
   History,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -17,14 +20,22 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { Pagination } from '../../components/ui/Pagination'
 import { SelectDropdown } from '../../components/ui/SelectDropdown'
 import {
+  createBankQuestionApi,
   createManageAssignmentApi,
   createManageQuizApi,
+  createQuestionBankApi,
+  deleteBankQuestionApi,
   deleteManageAssignmentApi,
   deleteManageQuizApi,
   evaluateSubmissionApi,
   fetchAssignmentSubmissionsApi,
+  fetchBankQuestionsApi,
   fetchManageAssignmentsApi,
   fetchManageQuizzesApi,
+  fetchQuestionBanksApi,
+  updateBankQuestionApi,
+  type QuestionBankItem,
+  type QuestionBankQuestionItem,
 } from '../../services/studentClient'
 import {
   fetchSyllabusMeta,
@@ -36,21 +47,31 @@ import {
 import { useAppStore } from '../../store/useAppStore'
 
 interface QuestionDraft {
+  questionType: 'SINGLE_CHOICE' | 'MULTI_CHOICE' | 'TEXT'
   prompt: string
   options: [string, string, string, string]
   correctIndex: number
+  correctIndices: number[]
+  expectedAnswer: string
   marks: number
   explanation: string
 }
 
-export function QuizzesAssignmentsPage() {
+export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' | 'assignments' }) {
   const notify = useAppStore((s) => s.notify)
   const { hasPermission } = usePermissionCheck()
   const canCreate = hasPermission('enrolment:create')
   const canEdit = hasPermission('enrolment:edit')
   const canDelete = hasPermission('enrolment:delete')
 
-  const [tab, setTab] = useState<'quizzes' | 'assignments'>('quizzes')
+  const [tab, setTab] = useState<'quizzes' | 'question-bank' | 'assignments'>(initialTab ?? 'quizzes')
+
+  useEffect(() => {
+    if (initialTab) {
+      setTab(initialTab)
+      setPage(1)
+    }
+  }, [initialTab])
   const [grades, setGrades] = useState<SyllabusMetaGrade[]>([])
   const [subjects, setSubjects] = useState<SyllabusMetaSubject[]>([])
   const [chapters, setChapters] = useState<SyllabusChapterItem[]>([])
@@ -60,6 +81,8 @@ export function QuizzesAssignmentsPage() {
   const [gradeFilter, setGradeFilter] = useState('')
   const [subjectFilter, setSubjectFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
+  const [bankFilter, setBankFilter] = useState('')
+  const [difficultyFilter, setDifficultyFilter] = useState('')
   const [sortBy, setSortBy] = useState<'title' | 'dueDate' | 'createdAt'>('createdAt')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
   const [page, setPage] = useState(1)
@@ -69,6 +92,9 @@ export function QuizzesAssignmentsPage() {
   const [quizzesTotal, setQuizzesTotal] = useState(0)
   const [assignments, setAssignments] = useState<any[]>([])
   const [assignmentsTotal, setAssignmentsTotal] = useState(0)
+  const [questionBanks, setQuestionBanks] = useState<QuestionBankItem[]>([])
+  const [bankQuestions, setBankQuestions] = useState<QuestionBankQuestionItem[]>([])
+  const [bankQuestionsTotal, setBankQuestionsTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [logsOpen, setLogsOpen] = useState(false)
 
@@ -79,13 +105,61 @@ export function QuizzesAssignmentsPage() {
   const [qzGradeId, setQzGradeId] = useState('')
   const [qzSubjectId, setQzSubjectId] = useState('')
   const [qzChapterId, setQzChapterId] = useState('')
+  const [qzTopicId, setQzTopicId] = useState('')
   const [qzDuration, setQzDuration] = useState(15)
   const [qzPassing, setQzPassing] = useState(50)
   const [qzDueDate, setQzDueDate] = useState('')
+  const [qzSaveToBankId, setQzSaveToBankId] = useState('')
+  const [qzBankMode, setQzBankMode] = useState<'MANUAL' | 'AUTO'>('MANUAL')
+  const [qzAutoCount, setQzAutoCount] = useState(5)
+  const [qzAutoBankId, setQzAutoBankId] = useState('')
+  const [qzAutoDifficulty, setQzAutoDifficulty] = useState('')
+  const [qzUniformMarks, setQzUniformMarks] = useState('')
+  const [pickedBankQuestions, setPickedBankQuestions] = useState<QuestionBankQuestionItem[]>([])
+  const [pickedMarksMap, setPickedMarksMap] = useState<Record<string, number>>({})
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [pickerSelectedIds, setPickerSelectedIds] = useState<string[]>([])
+  const [pickerAllSubjects, setPickerAllSubjects] = useState(false)
   const [qzQuestions, setQzQuestions] = useState<QuestionDraft[]>([
-    { prompt: '', options: ['', '', '', ''], correctIndex: 0, marks: 1, explanation: '' },
+    {
+      questionType: 'SINGLE_CHOICE',
+      prompt: '',
+      options: ['', '', '', ''],
+      correctIndex: 0,
+      correctIndices: [0],
+      expectedAnswer: '',
+      marks: 1,
+      explanation: '',
+    },
   ])
   const [savingQuiz, setSavingQuiz] = useState(false)
+
+  // Create Question Bank Modal
+  const [bankModalOpen, setBankModalOpen] = useState(false)
+  const [qbTitle, setQbTitle] = useState('')
+  const [qbDesc, setQbDesc] = useState('')
+  const [qbGradeId, setQbGradeId] = useState('')
+  const [qbSubjectId, setQbSubjectId] = useState('')
+  const [savingBank, setSavingBank] = useState(false)
+
+  // Add / Edit Question Modal
+  const [questionModalOpen, setQuestionModalOpen] = useState(false)
+  const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null)
+  const [qnBankId, setQnBankId] = useState('')
+  const [qnGradeId, setQnGradeId] = useState('')
+  const [qnSubjectId, setQnSubjectId] = useState('')
+  const [qnChapterId, setQnChapterId] = useState('')
+  const [qnTopicId, setQnTopicId] = useState('')
+  const [qnType, setQnType] = useState<'SINGLE_CHOICE' | 'MULTI_CHOICE' | 'TEXT'>('SINGLE_CHOICE')
+  const [qnDifficulty, setQnDifficulty] = useState<'EASY' | 'MEDIUM' | 'HARD'>('MEDIUM')
+  const [qnMarks, setQnMarks] = useState(1)
+  const [qnStem, setQnStem] = useState('')
+  const [qnOptions, setQnOptions] = useState<[string, string, string, string]>(['', '', '', ''])
+  const [qnCorrectIndex, setQnCorrectIndex] = useState(0)
+  const [qnCorrectIndices, setQnCorrectIndices] = useState<number[]>([0])
+  const [qnExpectedAnswer, setQnExpectedAnswer] = useState('')
+  const [qnExplanation, setQnExplanation] = useState('')
+  const [savingQuestion, setSavingQuestion] = useState(false)
 
   // Create Assignment Modal
   const [hwModalOpen, setHwModalOpen] = useState(false)
@@ -119,7 +193,7 @@ export function QuizzesAssignmentsPage() {
   const loadData = useCallback(async () => {
     setLoading(true)
     try {
-      const [qzRes, hwRes] = await Promise.all([
+      const [qzRes, hwRes, qbRes, qnRes] = await Promise.all([
         fetchManageQuizzesApi({
           q: q.trim() || undefined,
           gradeId: gradeFilter || undefined,
@@ -136,17 +210,33 @@ export function QuizzesAssignmentsPage() {
           page: tab === 'assignments' ? page : 1,
           pageSize,
         }),
+        fetchQuestionBanksApi({
+          gradeId: gradeFilter || undefined,
+          subjectId: subjectFilter || undefined,
+        }),
+        fetchBankQuestionsApi({
+          q: q.trim() || undefined,
+          questionBankId: bankFilter || undefined,
+          gradeId: gradeFilter || undefined,
+          subjectId: subjectFilter || undefined,
+          difficulty: difficultyFilter || undefined,
+          page: tab === 'question-bank' ? page : 1,
+          pageSize: tab === 'question-bank' ? pageSize : 50,
+        }),
       ])
       setQuizzes(qzRes.items)
       setQuizzesTotal(qzRes.total)
       setAssignments(hwRes.items)
       setAssignmentsTotal(hwRes.total)
+      setQuestionBanks(qbRes.items)
+      setBankQuestions(qnRes.items)
+      setBankQuestionsTotal(qnRes.total)
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to load Quizzes & Assignments')
+      notify(err instanceof Error ? err.message : 'Failed to load data')
     } finally {
       setLoading(false)
     }
-  }, [q, gradeFilter, subjectFilter, statusFilter, tab, page, pageSize, notify])
+  }, [q, gradeFilter, subjectFilter, statusFilter, bankFilter, difficultyFilter, tab, page, pageSize, notify])
 
   useEffect(() => {
     void loadMeta()
@@ -193,11 +283,159 @@ export function QuizzesAssignmentsPage() {
     setQzGradeId(gId)
     setQzSubjectId(sId)
     setQzChapterId('')
+    setQzTopicId('')
     setQzDuration(15)
     setQzPassing(50)
     setQzDueDate('')
-    setQzQuestions([{ prompt: '', options: ['', '', '', ''], correctIndex: 0, marks: 1, explanation: '' }])
+    setQzSaveToBankId('')
+    setQzBankMode('MANUAL')
+    setQzAutoCount(5)
+    setQzAutoBankId('')
+    setQzAutoDifficulty('')
+    setQzUniformMarks('')
+    setPickedBankQuestions([])
+    setPickedMarksMap({})
+    setQzQuestions([
+      {
+        questionType: 'SINGLE_CHOICE',
+        prompt: '',
+        options: ['', '', '', ''],
+        correctIndex: 0,
+        correctIndices: [0],
+        expectedAnswer: '',
+        marks: 1,
+        explanation: '',
+      },
+    ])
     setQuizModalOpen(true)
+  }
+
+  const openCreateBank = () => {
+    setQbTitle('')
+    setQbDesc('')
+    setQbGradeId(gradeFilter || '')
+    setQbSubjectId(subjectFilter || subjects[0]?.id || '')
+    setBankModalOpen(true)
+  }
+
+  const openAddQuestion = () => {
+    const defaultBank = questionBanks.find((b) => b.id === bankFilter) ?? questionBanks[0]
+    const gId = defaultBank?.gradeId || gradeFilter || grades[1]?.id || grades[0]?.id || ''
+    const sId = defaultBank?.subjectId || subjectFilter || subjects.find((s) => s.gradeIds.includes(gId))?.id || ''
+    setEditingQuestionId(null)
+    setQnBankId(defaultBank?.id || '')
+    setQnGradeId(gId)
+    setQnSubjectId(sId)
+    setQnChapterId('')
+    setQnTopicId('')
+    setQnType('SINGLE_CHOICE')
+    setQnDifficulty('MEDIUM')
+    setQnMarks(1)
+    setQnStem('')
+    setQnOptions(['', '', '', ''])
+    setQnCorrectIndex(0)
+    setQnCorrectIndices([0])
+    setQnExpectedAnswer('')
+    setQuestionModalOpen(true)
+  }
+
+  const openEditQuestion = (item: QuestionBankQuestionItem) => {
+    setEditingQuestionId(item.id)
+    setQnBankId(item.questionBankId)
+    setQnGradeId(item.gradeId ?? '')
+    setQnSubjectId(item.subjectId ?? '')
+    setQnChapterId(item.chapterId ?? '')
+    setQnTopicId(item.topicId ?? '')
+    setQnType(
+      item.questionType === 'MULTI_CHOICE' || item.questionType === 'TEXT' ? item.questionType : 'SINGLE_CHOICE',
+    )
+    setQnDifficulty(item.difficulty)
+    setQnMarks(item.marks)
+    setQnStem(item.stem)
+    const opts: [string, string, string, string] = [
+      item.options[0] ?? '',
+      item.options[1] ?? '',
+      item.options[2] ?? '',
+      item.options[3] ?? '',
+    ]
+    setQnOptions(opts)
+    setQnCorrectIndex(item.correctIndex)
+    setQnCorrectIndices(item.correctIndices?.length ? item.correctIndices : [item.correctIndex])
+    setQnExpectedAnswer(item.expectedAnswer ?? '')
+    setQnExplanation(item.explanation ?? '')
+    setQuestionModalOpen(true)
+  }
+
+  const handleSaveBank = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!qbTitle.trim() || !qbSubjectId) {
+      notify('Question Bank title and Subject are required.')
+      return
+    }
+    setSavingBank(true)
+    try {
+      const res = await createQuestionBankApi({
+        title: qbTitle.trim(),
+        description: qbDesc.trim() || undefined,
+        gradeId: qbGradeId || null,
+        subjectId: qbSubjectId || null,
+      })
+      notify('Question Bank created')
+      setBankModalOpen(false)
+      setBankFilter(res.item.id)
+      await loadData()
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to create question bank')
+    } finally {
+      setSavingBank(false)
+    }
+  }
+
+  const handleSaveQuestion = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!qnBankId) {
+      notify('Please select or create a Question Bank first.')
+      return
+    }
+    const cleanOpts = qnType === 'TEXT' ? [] : qnOptions.map((o) => o.trim()).filter(Boolean)
+    if (qnStem.trim().length < 3 || (qnType !== 'TEXT' && cleanOpts.length < 2)) {
+      notify('Question stem and at least 2 options are required for choice questions.')
+      return
+    }
+    const safeCorrect = qnCorrectIndex < cleanOpts.length ? qnCorrectIndex : 0
+    const safeMulti = qnCorrectIndices.filter((i) => i < cleanOpts.length)
+    setSavingQuestion(true)
+    try {
+      const payload = {
+        questionBankId: qnBankId,
+        gradeId: qnGradeId || null,
+        subjectId: qnSubjectId || null,
+        chapterId: qnChapterId || null,
+        topicId: qnTopicId || null,
+        questionType: qnType,
+        stem: qnStem.trim(),
+        difficulty: qnDifficulty,
+        marks: qnMarks,
+        explanation: qnExplanation.trim() || undefined,
+        options: cleanOpts,
+        correctIndex: safeCorrect,
+        correctIndices: qnType === 'MULTI_CHOICE' ? (safeMulti.length ? safeMulti : [safeCorrect]) : [],
+        expectedAnswer: qnType === 'TEXT' ? qnExpectedAnswer.trim() || null : null,
+      }
+      if (editingQuestionId) {
+        await updateBankQuestionApi(editingQuestionId, payload)
+        notify('Question updated')
+      } else {
+        await createBankQuestionApi(payload)
+        notify('Question added to bank')
+      }
+      setQuestionModalOpen(false)
+      await loadData()
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to save question')
+    } finally {
+      setSavingQuestion(false)
+    }
   }
 
   const openCreateHw = () => {
@@ -219,17 +457,33 @@ export function QuizzesAssignmentsPage() {
       notify('Title, Grade, and Subject are required.')
       return
     }
-    const validQuestions = qzQuestions.map((item) => ({
-      prompt: item.prompt.trim(),
-      options: item.options.map((o) => o.trim()).filter(Boolean),
-      correctIndex: item.correctIndex,
-      marks: item.marks,
-      explanation: item.explanation.trim() || undefined,
-    }))
-    if (validQuestions.some((item) => item.prompt.length < 3 || item.options.length < 2)) {
-      notify('Each question needs a prompt and at least 2 options.')
+    const validQuestions = qzQuestions
+      .filter((item) => item.prompt.trim().length > 0 || item.options.some((o) => o.trim().length > 0))
+      .map((item) => {
+        const cleanOpts = item.questionType === 'TEXT' ? [] : item.options.map((o) => o.trim()).filter(Boolean)
+        return {
+          questionType: item.questionType,
+          prompt: item.prompt.trim(),
+          options: cleanOpts,
+          correctIndex: item.correctIndex < cleanOpts.length ? item.correctIndex : 0,
+          correctIndices:
+            item.questionType === 'MULTI_CHOICE'
+              ? item.correctIndices.filter((i) => i < cleanOpts.length)
+              : [],
+          expectedAnswer: item.questionType === 'TEXT' ? item.expectedAnswer.trim() || null : null,
+          marks: item.marks,
+          explanation: item.explanation.trim() || undefined,
+        }
+      })
+    if (validQuestions.some((item) => item.prompt.length < 3 || (item.questionType !== 'TEXT' && item.options.length < 2))) {
+      notify('Each inline question needs a prompt (and at least 2 options for choice questions).')
       return
     }
+    if (qzBankMode === 'MANUAL' && pickedBankQuestions.length === 0 && validQuestions.length === 0) {
+      notify('Add at least 1 question (from Question Bank, Auto-select, or inline).')
+      return
+    }
+    const parsedUniformMarks = qzUniformMarks.trim() ? Math.max(1, Number(qzUniformMarks) || 1) : null
     setSavingQuiz(true)
     try {
       await createManageQuizApi({
@@ -238,10 +492,32 @@ export function QuizzesAssignmentsPage() {
         gradeId: qzGradeId,
         subjectId: qzSubjectId,
         chapterId: qzChapterId || null,
+        topicId: qzTopicId || null,
         durationMins: qzDuration,
         passingPercent: qzPassing,
         dueDate: qzDueDate || null,
         status: 'PUBLISHED',
+        uniformMarks: parsedUniformMarks,
+        autoSelect:
+          qzBankMode === 'AUTO'
+            ? {
+                enabled: true,
+                count: Math.max(1, qzAutoCount),
+                questionBankId: qzAutoBankId || null,
+                subjectId: qzSubjectId,
+                chapterId: qzChapterId || null,
+                topicId: qzTopicId || null,
+                difficulty: qzAutoDifficulty || null,
+              }
+            : undefined,
+        selectedBankQuestions:
+          qzBankMode === 'MANUAL'
+            ? pickedBankQuestions.map((q) => ({
+                questionId: q.id,
+                marks: pickedMarksMap[q.id] ?? q.marks,
+              }))
+            : [],
+        saveToBankId: qzSaveToBankId || null,
         questions: validQuestions,
       })
       notify('Quiz published successfully')
@@ -300,7 +576,10 @@ export function QuizzesAssignmentsPage() {
     }
   }
 
-  const totalCount = tab === 'quizzes' ? quizzesTotal : assignmentsTotal
+  const totalCount =
+    tab === 'quizzes' ? quizzesTotal : tab === 'question-bank' ? bankQuestionsTotal : assignmentsTotal
+  const showQuizTabs = initialTab !== 'assignments'
+  const showAssignmentTab = initialTab !== 'quizzes'
 
   return (
     <div className="space-y-4">
@@ -308,32 +587,51 @@ export function QuizzesAssignmentsPage() {
         {/* Top Tabs & Primary Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 px-4 py-3">
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setTab('quizzes')
-                setPage(1)
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
-                tab === 'quizzes' ? 'bg-[#0B7A75] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              <ClipboardCheck className="h-3.5 w-3.5" />
-              Quizzes ({quizzesTotal})
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTab('assignments')
-                setPage(1)
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
-                tab === 'assignments' ? 'bg-[#0B7A75] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              <FileText className="h-3.5 w-3.5" />
-              Assignments ({assignmentsTotal})
-            </button>
+            {showQuizTabs && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('quizzes')
+                    setPage(1)
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                    tab === 'quizzes' ? 'bg-[#0B7A75] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <ClipboardCheck className="h-3.5 w-3.5" />
+                  Quizzes ({quizzesTotal})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('question-bank')
+                    setPage(1)
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                    tab === 'question-bank' ? 'bg-[#0B7A75] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <Database className="h-3.5 w-3.5" />
+                  Question Bank ({bankQuestionsTotal})
+                </button>
+              </>
+            )}
+            {showAssignmentTab && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('assignments')
+                  setPage(1)
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                  tab === 'assignments' ? 'bg-[#0B7A75] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <FileText className="h-3.5 w-3.5" />
+                Assignments ({assignmentsTotal})
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -352,13 +650,25 @@ export function QuizzesAssignmentsPage() {
             >
               <RefreshCw className="h-3.5 w-3.5" /> Refresh
             </button>
+            {canCreate && tab === 'question-bank' && (
+              <button
+                type="button"
+                onClick={openCreateBank}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#b9ddd6] bg-[#eef8f6] px-3 py-1.5 text-xs font-semibold text-[#0B7A75] hover:bg-[#dff2ee]"
+              >
+                <FolderPlus className="h-3.5 w-3.5" /> New Bank
+              </button>
+            )}
             {canCreate && (
               <button
                 type="button"
-                onClick={tab === 'quizzes' ? openCreateQuiz : openCreateHw}
+                onClick={
+                  tab === 'quizzes' ? openCreateQuiz : tab === 'question-bank' ? openAddQuestion : openCreateHw
+                }
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B7A75] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#096460]"
               >
-                <Plus className="h-3.5 w-3.5" /> {tab === 'quizzes' ? 'Create Quiz' : 'Create Assignment'}
+                <Plus className="h-3.5 w-3.5" />
+                {tab === 'quizzes' ? 'Create Quiz' : tab === 'question-bank' ? 'Add Question' : 'Create Assignment'}
               </button>
             )}
           </div>
@@ -403,27 +713,171 @@ export function QuizzesAssignmentsPage() {
               setPage(1)
             }}
           />
-          <SelectDropdown
-            size="sm"
-            value={statusFilter}
-            placeholder="All Statuses"
-            options={[
-              { value: '', label: 'All Statuses' },
-              { value: 'PUBLISHED', label: 'Published' },
-              { value: 'DRAFT', label: 'Draft' },
-              { value: 'ARCHIVED', label: 'Archived' },
-            ]}
-            onChange={(v) => {
-              setStatusFilter(v)
-              setPage(1)
-            }}
-          />
+          {tab === 'question-bank' ? (
+            <div className="flex gap-2">
+              <div className="flex-1">
+                <SelectDropdown
+                  size="sm"
+                  value={bankFilter}
+                  placeholder="All Banks"
+                  options={[
+                    { value: '', label: 'All Banks' },
+                    ...questionBanks.map((b) => ({
+                      value: b.id,
+                      label: `${b.title}${b.subject ? ` · ${b.subject.name}` : ''} (${b._count?.questions ?? 0})`,
+                    })),
+                  ]}
+                  onChange={(v) => {
+                    setBankFilter(v)
+                    setPage(1)
+                  }}
+                />
+              </div>
+              <div className="w-32">
+                <SelectDropdown
+                  size="sm"
+                  value={difficultyFilter}
+                  placeholder="Difficulty"
+                  options={[
+                    { value: '', label: 'All Levels' },
+                    { value: 'EASY', label: 'Easy' },
+                    { value: 'MEDIUM', label: 'Medium' },
+                    { value: 'HARD', label: 'Hard' },
+                  ]}
+                  onChange={(v) => {
+                    setDifficultyFilter(v)
+                    setPage(1)
+                  }}
+                />
+              </div>
+            </div>
+          ) : (
+            <SelectDropdown
+              size="sm"
+              value={statusFilter}
+              placeholder="All Statuses"
+              options={[
+                { value: '', label: 'All Statuses' },
+                { value: 'PUBLISHED', label: 'Published' },
+                { value: 'DRAFT', label: 'Draft' },
+                { value: 'ARCHIVED', label: 'Archived' },
+              ]}
+              onChange={(v) => {
+                setStatusFilter(v)
+                setPage(1)
+              }}
+            />
+          )}
         </div>
 
         {/* Listing Table */}
         <div className="p-4">
           {loading ? (
             <div className="py-12 text-center text-xs text-slate-500">Loading {tab}…</div>
+          ) : tab === 'question-bank' ? (
+            bankQuestions.length === 0 ? (
+              <EmptyState
+                title="No Questions in Question Bank"
+                description={
+                  canCreate
+                    ? 'Click + New Bank and + Add Question above to build a reusable question bank for quizzes.'
+                    : 'No questions match the selected filters.'
+                }
+              />
+            ) : (
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+                        <th className="px-3 py-2.5">Question Stem</th>
+                        <th className="px-3 py-2.5">Bank</th>
+                        <th className="px-3 py-2.5">Grade &amp; Subject</th>
+                        <th className="px-3 py-2.5">Difficulty</th>
+                        <th className="px-3 py-2.5">Marks</th>
+                        <th className="px-3 py-2.5 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {bankQuestions.map((item) => (
+                        <tr key={item.id} className="hover:bg-slate-50/70">
+                          <td className="max-w-md px-3 py-2.5">
+                            <div className="font-semibold text-slate-900">{item.stem}</div>
+                            <div className="mt-0.5 text-[11px] text-slate-500">
+                              {item.options.length} options · Answer: {item.options[item.correctIndex] ?? '—'}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <span className="rounded bg-[#eef8f6] px-2 py-0.5 text-[11px] font-semibold text-[#0B7A75]">
+                              {item.bank?.title ?? '—'}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <div className="font-semibold text-slate-800">{item.grade?.name ?? 'All Grades'}</div>
+                            <div className="text-[11px] text-slate-500">{item.subject?.name ?? 'All Subjects'}</div>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 ${
+                                item.difficulty === 'EASY'
+                                  ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
+                                  : item.difficulty === 'HARD'
+                                    ? 'bg-rose-50 text-rose-700 ring-rose-200'
+                                    : 'bg-amber-50 text-amber-700 ring-amber-200'
+                              }`}
+                            >
+                              {item.difficulty}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5 font-semibold text-slate-700">{item.marks}</td>
+                          <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditQuestion(item)}
+                                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50"
+                                  title="Edit Question"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await deleteBankQuestionApi(item.id)
+                                    notify('Question removed from bank')
+                                    await loadData()
+                                  }}
+                                  className="rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50"
+                                  title="Delete Question"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="mt-4 border-t border-slate-100 pt-3">
+                  <Pagination
+                    page={page}
+                    pageSize={pageSize}
+                    total={bankQuestionsTotal}
+                    onPageChange={setPage}
+                    onPageSizeChange={(n) => {
+                      setPageSize(n)
+                      setPage(1)
+                    }}
+                  />
+                </div>
+              </>
+            )
           ) : sortedList.length === 0 ? (
             <EmptyState
               title={`No ${tab === 'quizzes' ? 'Quizzes' : 'Assignments'} Found`}
@@ -554,7 +1008,7 @@ export function QuizzesAssignmentsPage() {
                 </button>
               </div>
               <div className="space-y-4 overflow-y-auto p-5 text-xs">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                   <div>
                     <label className="mb-1 block font-semibold text-slate-700">Course / Grade *</label>
                     <SelectDropdown
@@ -565,6 +1019,7 @@ export function QuizzesAssignmentsPage() {
                         setQzGradeId(v)
                         setQzSubjectId('')
                         setQzChapterId('')
+                        setQzTopicId('')
                       }}
                     />
                   </div>
@@ -580,6 +1035,7 @@ export function QuizzesAssignmentsPage() {
                       onChange={(v) => {
                         setQzSubjectId(v)
                         setQzChapterId('')
+                        setQzTopicId('')
                       }}
                     />
                   </div>
@@ -595,7 +1051,26 @@ export function QuizzesAssignmentsPage() {
                           .filter((c) => (!qzGradeId || c.gradeId === qzGradeId) && (!qzSubjectId || c.subjectId === qzSubjectId))
                           .map((c) => ({ value: c.id, label: c.title })),
                       ]}
-                      onChange={setQzChapterId}
+                      onChange={(v) => {
+                        setQzChapterId(v)
+                        setQzTopicId('')
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Topic (Optional)</label>
+                    <SelectDropdown
+                      size="sm"
+                      value={qzTopicId}
+                      placeholder="Any Topic"
+                      options={[
+                        { value: '', label: 'Any Topic' },
+                        ...(chapters.find((c) => c.id === qzChapterId)?.topics ?? []).map((t) => ({
+                          value: t.id,
+                          label: t.title,
+                        })),
+                      ]}
+                      onChange={setQzTopicId}
                     />
                   </div>
                 </div>
@@ -657,38 +1132,253 @@ export function QuizzesAssignmentsPage() {
                 </div>
 
                 <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-800">MCQ Questions ({qzQuestions.length})</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setQzQuestions((prev) => [
-                          ...prev,
-                          { prompt: '', options: ['', '', '', ''], correctIndex: 0, marks: 1, explanation: '' },
-                        ])
-                      }
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#b9ddd6] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0B7A75]"
-                    >
-                      <Plus className="h-3 w-3" /> Add Question
-                    </button>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-slate-800">Question Bank Source</span>
+                      <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-semibold">
+                        <button
+                          type="button"
+                          onClick={() => setQzBankMode('MANUAL')}
+                          className={`rounded-md px-2.5 py-1 transition ${
+                            qzBankMode === 'MANUAL' ? 'bg-[#0B7A75] text-white' : 'text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          Manual Select
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setQzBankMode('AUTO')}
+                          className={`rounded-md px-2.5 py-1 transition ${
+                            qzBankMode === 'AUTO' ? 'bg-[#0B7A75] text-white' : 'text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          Auto Select
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {qzBankMode === 'MANUAL' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPickerSelectedIds(pickedBankQuestions.map((x) => x.id))
+                            setPickerAllSubjects(false)
+                            setPickerOpen(true)
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#b9ddd6] bg-[#eef8f6] px-2.5 py-1 text-[11px] font-semibold text-[#0B7A75] hover:bg-[#dff2ee]"
+                        >
+                          <Database className="h-3 w-3" /> Pick from Question Bank
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setQzQuestions((prev) => [
+                            ...prev,
+                            {
+                              questionType: 'SINGLE_CHOICE',
+                              prompt: '',
+                              options: ['', '', '', ''],
+                              correctIndex: 0,
+                              correctIndices: [0],
+                              expectedAnswer: '',
+                              marks: 1,
+                              explanation: '',
+                            },
+                          ])
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#b9ddd6] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0B7A75]"
+                      >
+                        <Plus className="h-3 w-3" /> Add Manual Question
+                      </button>
+                    </div>
                   </div>
+
+                  {qzBankMode === 'AUTO' && (
+                    <div className="grid grid-cols-1 gap-2.5 rounded-lg border border-[#b9ddd6] bg-white p-3 sm:grid-cols-4">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">No. of Questions *</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={100}
+                          value={qzAutoCount}
+                          onChange={(e) => setQzAutoCount(Math.max(1, Number(e.target.value) || 1))}
+                          className="h-8 w-full rounded-lg border border-slate-200 px-2.5"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">Question Bank</label>
+                        <SelectDropdown
+                          size="sm"
+                          value={qzAutoBankId}
+                          placeholder="Any Bank (Subject)"
+                          options={[
+                            { value: '', label: 'Any Bank (Subject)' },
+                            ...questionBanks
+                              .filter((b) => !qzSubjectId || b.subjectId === qzSubjectId)
+                              .map((b) => ({ value: b.id, label: b.title })),
+                          ]}
+                          onChange={setQzAutoBankId}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">Difficulty</label>
+                        <SelectDropdown
+                          size="sm"
+                          value={qzAutoDifficulty}
+                          placeholder="Any Difficulty"
+                          options={[
+                            { value: '', label: 'Any Difficulty' },
+                            { value: 'EASY', label: 'Easy' },
+                            { value: 'MEDIUM', label: 'Medium' },
+                            { value: 'HARD', label: 'Hard' },
+                          ]}
+                          onChange={setQzAutoDifficulty}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">Marks / Question</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={20}
+                          placeholder="From Bank"
+                          value={qzUniformMarks}
+                          onChange={(e) => setQzUniformMarks(e.target.value)}
+                          className="h-8 w-full rounded-lg border border-slate-200 px-2.5"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {qzBankMode === 'MANUAL' && pickedBankQuestions.length > 0 && (
+                    <div className="space-y-1.5 rounded-lg border border-[#b9ddd6] bg-white p-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-[#0B7A75]">
+                          Selected from Question Bank ({pickedBankQuestions.length})
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-semibold text-slate-500">Uniform Marks Override:</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={20}
+                            placeholder="Per Q"
+                            value={qzUniformMarks}
+                            onChange={(e) => setQzUniformMarks(e.target.value)}
+                            className="h-7 w-16 rounded border border-slate-200 px-2 text-[11px]"
+                          />
+                        </div>
+                      </div>
+                      {pickedBankQuestions.map((bq) => (
+                        <div key={bq.id} className="flex items-center justify-between gap-2 rounded bg-slate-50 px-2.5 py-1.5">
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate font-semibold text-slate-800">{bq.stem}</div>
+                            <div className="text-[10px] text-slate-500">
+                              {bq.bank?.title ?? 'Bank'} · {bq.questionType} · {bq.difficulty}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <label className="flex items-center gap-1 text-[10px] font-semibold text-slate-600">
+                              Marks:
+                              <input
+                                type="number"
+                                min={1}
+                                max={20}
+                                value={pickedMarksMap[bq.id] ?? bq.marks}
+                                onChange={(e) =>
+                                  setPickedMarksMap((prev) => ({
+                                    ...prev,
+                                    [bq.id]: Math.max(1, Number(e.target.value) || 1),
+                                  }))
+                                }
+                                className="h-6 w-12 rounded border border-slate-200 bg-white px-1.5 text-[11px]"
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => setPickedBankQuestions((prev) => prev.filter((x) => x.id !== bq.id))}
+                              className="text-[11px] text-rose-500 hover:underline"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {questionBanks.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2">
+                      <span className="text-[11px] font-semibold text-slate-600">Also save new manual questions to bank:</span>
+                      <div className="w-56">
+                        <SelectDropdown
+                          size="sm"
+                          value={qzSaveToBankId}
+                          placeholder="Don't save to bank"
+                          options={[
+                            { value: '', label: "Don't save to bank" },
+                            ...questionBanks.map((b) => ({ value: b.id, label: b.title })),
+                          ]}
+                          onChange={setQzSaveToBankId}
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   {qzQuestions.map((qItem, idx) => (
                     <div key={idx} className="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-[#0B7A75]">Question {idx + 1}</span>
-                        {qzQuestions.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => setQzQuestions((prev) => prev.filter((_, i) => i !== idx))}
-                            className="text-rose-500 hover:underline"
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-[#0B7A75]">Manual Question {idx + 1}</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            value={qItem.questionType}
+                            onChange={(e) =>
+                              setQzQuestions((prev) =>
+                                prev.map((it, i) =>
+                                  i === idx
+                                    ? { ...it, questionType: e.target.value as 'SINGLE_CHOICE' | 'MULTI_CHOICE' | 'TEXT' }
+                                    : it,
+                                ),
+                              )
+                            }
+                            className="h-7 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] font-semibold text-slate-700"
                           >
-                            Remove
-                          </button>
-                        )}
+                            <option value="SINGLE_CHOICE">Radio Button (Single)</option>
+                            <option value="MULTI_CHOICE">Multi Selection (Checkboxes)</option>
+                            <option value="TEXT">Text Box (Short Answer)</option>
+                          </select>
+                          <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+                            Marks:
+                            <input
+                              type="number"
+                              min={1}
+                              max={20}
+                              value={qItem.marks}
+                              onChange={(e) =>
+                                setQzQuestions((prev) =>
+                                  prev.map((it, i) =>
+                                    i === idx ? { ...it, marks: Math.max(1, Number(e.target.value) || 1) } : it,
+                                  ),
+                                )
+                              }
+                              className="h-7 w-14 rounded-lg border border-slate-200 px-2 text-[11px]"
+                            />
+                          </label>
+                          {(qzQuestions.length > 1 || pickedBankQuestions.length > 0 || qzBankMode === 'AUTO') && (
+                            <button
+                              type="button"
+                              onClick={() => setQzQuestions((prev) => prev.filter((_, i) => i !== idx))}
+                              className="text-rose-500 hover:underline"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <input
-                        required
+                        required={qzBankMode === 'MANUAL' && pickedBankQuestions.length === 0}
                         value={qItem.prompt}
                         onChange={(e) =>
                           setQzQuestions((prev) => prev.map((it, i) => (i === idx ? { ...it, prompt: e.target.value } : it)))
@@ -696,38 +1386,70 @@ export function QuizzesAssignmentsPage() {
                         placeholder="Enter question prompt…"
                         className="h-9 w-full rounded-lg border border-slate-200 px-3"
                       />
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        {qItem.options.map((opt, optIdx) => (
-                          <div key={optIdx} className="flex items-center gap-2">
-                            <input
-                              type="radio"
-                              name={`correct-${idx}`}
-                              checked={qItem.correctIndex === optIdx}
-                              onChange={() =>
-                                setQzQuestions((prev) =>
-                                  prev.map((it, i) => (i === idx ? { ...it, correctIndex: optIdx } : it)),
-                                )
-                              }
-                              title="Mark as correct answer"
-                            />
-                            <input
-                              value={opt}
-                              onChange={(e) =>
-                                setQzQuestions((prev) =>
-                                  prev.map((it, i) => {
-                                    if (i !== idx) return it
-                                    const nextOpts = [...it.options] as [string, string, string, string]
-                                    nextOpts[optIdx] = e.target.value
-                                    return { ...it, options: nextOpts }
-                                  }),
-                                )
-                              }
-                              placeholder={`Option ${optIdx + 1}`}
-                              className="h-8 flex-1 rounded-lg border border-slate-200 px-2.5"
-                            />
-                          </div>
-                        ))}
-                      </div>
+                      {qItem.questionType === 'TEXT' ? (
+                        <input
+                          value={qItem.expectedAnswer}
+                          onChange={(e) =>
+                            setQzQuestions((prev) =>
+                              prev.map((it, i) => (i === idx ? { ...it, expectedAnswer: e.target.value } : it)),
+                            )
+                          }
+                          placeholder="Expected short answer (case-insensitive match)…"
+                          className="h-8 w-full rounded-lg border border-slate-200 px-3"
+                        />
+                      ) : (
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          {qItem.options.map((opt, optIdx) => (
+                            <div key={optIdx} className="flex items-center gap-2">
+                              {qItem.questionType === 'MULTI_CHOICE' ? (
+                                <input
+                                  type="checkbox"
+                                  checked={qItem.correctIndices.includes(optIdx)}
+                                  onChange={(e) =>
+                                    setQzQuestions((prev) =>
+                                      prev.map((it, i) => {
+                                        if (i !== idx) return it
+                                        const next = e.target.checked
+                                          ? [...it.correctIndices, optIdx]
+                                          : it.correctIndices.filter((x) => x !== optIdx)
+                                        return { ...it, correctIndices: next }
+                                      }),
+                                    )
+                                  }
+                                  title="Mark as correct option"
+                                />
+                              ) : (
+                                <input
+                                  type="radio"
+                                  name={`correct-${idx}`}
+                                  checked={qItem.correctIndex === optIdx}
+                                  onChange={() =>
+                                    setQzQuestions((prev) =>
+                                      prev.map((it, i) => (i === idx ? { ...it, correctIndex: optIdx } : it)),
+                                    )
+                                  }
+                                  title="Mark as correct answer"
+                                />
+                              )}
+                              <input
+                                value={opt}
+                                onChange={(e) =>
+                                  setQzQuestions((prev) =>
+                                    prev.map((it, i) => {
+                                      if (i !== idx) return it
+                                      const nextOpts = [...it.options] as [string, string, string, string]
+                                      nextOpts[optIdx] = e.target.value
+                                      return { ...it, options: nextOpts }
+                                    }),
+                                  )
+                                }
+                                placeholder={`Option ${optIdx + 1}`}
+                                className="h-8 flex-1 rounded-lg border border-slate-200 px-2.5"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -742,6 +1464,416 @@ export function QuizzesAssignmentsPage() {
                   className="rounded-lg bg-[#0B7A75] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096460] disabled:opacity-60"
                 >
                   {savingQuiz ? 'Publishing…' : 'Publish Quiz'}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body,
+        )}
+
+      {/* Question Bank Picker Modal (inside Create Quiz) */}
+      {pickerOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+            <div className="flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Pick Questions from Question Bank</h3>
+                  <p className="text-[11px] text-slate-500">
+                    {pickerAllSubjects || !qzSubjectId
+                      ? 'Showing questions from all subjects'
+                      : `Filtered to ${subjects.find((s) => s.id === qzSubjectId)?.name ?? 'selected subject'}`}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  {qzSubjectId && (
+                    <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+                      <input
+                        type="checkbox"
+                        checked={pickerAllSubjects}
+                        onChange={(e) => setPickerAllSubjects(e.target.checked)}
+                      />
+                      Show all subjects
+                    </label>
+                  )}
+                  <button type="button" onClick={() => setPickerOpen(false)} className="rounded p-1 text-slate-400 hover:bg-slate-100">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+              <div className="flex-1 space-y-2 overflow-y-auto p-4 text-xs">
+                {(() => {
+                  const visibleBankQuestions =
+                    pickerAllSubjects || !qzSubjectId
+                      ? bankQuestions
+                      : bankQuestions.filter((bq) => bq.subjectId === qzSubjectId)
+                  if (visibleBankQuestions.length === 0) {
+                    return (
+                      <p className="py-8 text-center text-slate-500">
+                        No questions found for this subject in the Question Bank yet.
+                      </p>
+                    )
+                  }
+                  return visibleBankQuestions.map((bq) => {
+                    const checked = pickerSelectedIds.includes(bq.id)
+                    return (
+                      <label
+                        key={bq.id}
+                        className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 transition ${
+                          checked ? 'border-[#0B7A75] bg-[#eef8f6]/60' : 'border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            setPickerSelectedIds((prev) =>
+                              e.target.checked ? [...prev, bq.id] : prev.filter((id) => id !== bq.id),
+                            )
+                          }
+                          className="mt-0.5"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="font-semibold text-slate-900">{bq.stem}</div>
+                          <div className="mt-0.5 text-[11px] text-slate-500">
+                            {bq.bank?.title ?? 'Bank'} · {bq.subject?.name ?? 'General'} · {bq.difficulty} · {bq.marks} mark(s) · {bq.options.length} options
+                          </div>
+                        </div>
+                      </label>
+                    )
+                  })
+                })()}
+              </div>
+              <div className="flex items-center justify-between border-t border-slate-200 px-5 py-3 text-xs">
+                <span className="font-semibold text-slate-600">{pickerSelectedIds.length} selected</span>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setPickerOpen(false)} className="rounded-lg border border-slate-200 px-3.5 py-1.5 font-semibold text-slate-600">
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const map = new Map(bankQuestions.map((x) => [x.id, x]))
+                      setPickedBankQuestions(pickerSelectedIds.map((id) => map.get(id)).filter(Boolean) as QuestionBankQuestionItem[])
+                      setPickerOpen(false)
+                    }}
+                    className="rounded-lg bg-[#0B7A75] px-4 py-1.5 font-semibold text-white hover:bg-[#096460]"
+                  >
+                    Use Selected Questions
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {/* Create Question Bank Modal */}
+      {bankModalOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
+            <form onSubmit={handleSaveBank} className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+                <h3 className="text-sm font-bold text-slate-900">Create Question Bank</h3>
+                <button type="button" onClick={() => setBankModalOpen(false)} className="rounded p-1 text-slate-400 hover:bg-slate-100">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="space-y-3 p-5 text-xs">
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Bank Title *</label>
+                  <input
+                    required
+                    value={qbTitle}
+                    onChange={(e) => setQbTitle(e.target.value)}
+                    placeholder="e.g., Class 10 Science Chapter 1 Bank"
+                    className="h-9 w-full rounded-lg border border-slate-200 px-3 outline-none focus:border-[#0B7A75]"
+                  />
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Grade (Optional)</label>
+                    <SelectDropdown
+                      size="sm"
+                      value={qbGradeId}
+                      placeholder="All Grades"
+                      options={[{ value: '', label: 'All Grades' }, ...grades.map((g) => ({ value: g.id, label: g.name }))]}
+                      onChange={(v) => {
+                        setQbGradeId(v)
+                        setQbSubjectId('')
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Subject *</label>
+                    <SelectDropdown
+                      size="sm"
+                      searchable
+                      value={qbSubjectId}
+                      placeholder="Select Subject"
+                      options={subjects
+                        .filter((s) => !qbGradeId || s.gradeIds.includes(qbGradeId))
+                        .map((s) => ({ value: s.id, label: `${s.name} (${s.code})` }))}
+                      onChange={setQbSubjectId}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Description</label>
+                  <textarea
+                    rows={2}
+                    value={qbDesc}
+                    onChange={(e) => setQbDesc(e.target.value)}
+                    placeholder="Optional notes about this question bank"
+                    className="w-full rounded-lg border border-slate-200 p-2.5 outline-none focus:border-[#0B7A75]"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
+                <button type="button" onClick={() => setBankModalOpen(false)} className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600">
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingBank}
+                  className="rounded-lg bg-[#0B7A75] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096460] disabled:opacity-60"
+                >
+                  {savingBank ? 'Creating…' : 'Create Bank'}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body,
+        )}
+
+      {/* Add / Edit Question Modal */}
+      {questionModalOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
+            <form onSubmit={handleSaveQuestion} className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+                <h3 className="text-sm font-bold text-slate-900">
+                  {editingQuestionId ? 'Edit Question Bank Item' : 'Add Question to Bank'}
+                </h3>
+                <button type="button" onClick={() => setQuestionModalOpen(false)} className="rounded p-1 text-slate-400 hover:bg-slate-100">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="space-y-3 overflow-y-auto p-5 text-xs">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Question Bank *</label>
+                    <SelectDropdown
+                      size="sm"
+                      value={qnBankId}
+                      placeholder="Select Bank"
+                      options={questionBanks.map((b) => ({
+                        value: b.id,
+                        label: `${b.title}${b.subject ? ` · ${b.subject.name}` : ''}`,
+                      }))}
+                      onChange={(bankId) => {
+                        setQnBankId(bankId)
+                        const selected = questionBanks.find((b) => b.id === bankId)
+                        if (selected?.subjectId) setQnSubjectId(selected.subjectId)
+                        if (selected?.gradeId) setQnGradeId(selected.gradeId)
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Difficulty</label>
+                    <SelectDropdown
+                      size="sm"
+                      value={qnDifficulty}
+                      options={[
+                        { value: 'EASY', label: 'Easy' },
+                        { value: 'MEDIUM', label: 'Medium' },
+                        { value: 'HARD', label: 'Hard' },
+                      ]}
+                      onChange={(v) => setQnDifficulty(v as 'EASY' | 'MEDIUM' | 'HARD')}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Marks</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={qnMarks}
+                      onChange={(e) => setQnMarks(Number(e.target.value) || 1)}
+                      className="h-9 w-full rounded-lg border border-slate-200 px-3"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Grade (Optional)</label>
+                    <SelectDropdown
+                      size="sm"
+                      value={qnGradeId}
+                      placeholder="All Grades"
+                      options={[{ value: '', label: 'All Grades' }, ...grades.map((g) => ({ value: g.id, label: g.name }))]}
+                      onChange={(v) => {
+                        setQnGradeId(v)
+                        setQnSubjectId('')
+                        setQnChapterId('')
+                        setQnTopicId('')
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Subject (Optional)</label>
+                    <SelectDropdown
+                      size="sm"
+                      searchable
+                      value={qnSubjectId}
+                      placeholder="All Subjects"
+                      options={[
+                        { value: '', label: 'All Subjects' },
+                        ...subjects
+                          .filter((s) => !qnGradeId || s.gradeIds.includes(qnGradeId))
+                          .map((s) => ({ value: s.id, label: `${s.name} (${s.code})` })),
+                      ]}
+                      onChange={(v) => {
+                        setQnSubjectId(v)
+                        setQnChapterId('')
+                        setQnTopicId('')
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Chapter (Optional)</label>
+                    <SelectDropdown
+                      size="sm"
+                      value={qnChapterId}
+                      placeholder="Any Chapter"
+                      options={[
+                        { value: '', label: 'Any Chapter' },
+                        ...chapters
+                          .filter((c) => (!qnGradeId || c.gradeId === qnGradeId) && (!qnSubjectId || c.subjectId === qnSubjectId))
+                          .map((c) => ({ value: c.id, label: c.title })),
+                      ]}
+                      onChange={(v) => {
+                        setQnChapterId(v)
+                        setQnTopicId('')
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Topic (Optional)</label>
+                    <SelectDropdown
+                      size="sm"
+                      value={qnTopicId}
+                      placeholder="Any Topic"
+                      options={[
+                        { value: '', label: 'Any Topic' },
+                        ...(chapters.find((c) => c.id === qnChapterId)?.topics ?? []).map((t) => ({
+                          value: t.id,
+                          label: t.title,
+                        })),
+                      ]}
+                      onChange={setQnTopicId}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Answer Type</label>
+                  <SelectDropdown
+                    size="sm"
+                    value={qnType}
+                    options={[
+                      { value: 'SINGLE_CHOICE', label: 'Radio Button (Single Choice)' },
+                      { value: 'MULTI_CHOICE', label: 'Multi Selection (Checkboxes)' },
+                      { value: 'TEXT', label: 'Text Box (Short Answer)' },
+                    ]}
+                    onChange={(v) => setQnType(v as 'SINGLE_CHOICE' | 'MULTI_CHOICE' | 'TEXT')}
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Question Stem *</label>
+                  <textarea
+                    required
+                    rows={2}
+                    value={qnStem}
+                    onChange={(e) => setQnStem(e.target.value)}
+                    placeholder="Enter question prompt…"
+                    className="w-full rounded-lg border border-slate-200 p-2.5 outline-none focus:border-[#0B7A75]"
+                  />
+                </div>
+
+                {qnType === 'TEXT' ? (
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Expected Answer (Optional)</label>
+                    <input
+                      value={qnExpectedAnswer}
+                      onChange={(e) => setQnExpectedAnswer(e.target.value)}
+                      placeholder="Expected short answer (case-insensitive match)…"
+                      className="h-9 w-full rounded-lg border border-slate-200 px-3"
+                    />
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {qnOptions.map((opt, optIdx) => (
+                      <div key={optIdx} className="flex items-center gap-2">
+                        {qnType === 'MULTI_CHOICE' ? (
+                          <input
+                            type="checkbox"
+                            checked={qnCorrectIndices.includes(optIdx)}
+                            onChange={(e) =>
+                              setQnCorrectIndices((prev) =>
+                                e.target.checked ? [...prev, optIdx] : prev.filter((x) => x !== optIdx),
+                              )
+                            }
+                            title="Mark as correct option"
+                          />
+                        ) : (
+                          <input
+                            type="radio"
+                            name="qn-correct"
+                            checked={qnCorrectIndex === optIdx}
+                            onChange={() => setQnCorrectIndex(optIdx)}
+                            title="Mark as correct answer"
+                          />
+                        )}
+                        <input
+                          value={opt}
+                          onChange={(e) =>
+                            setQnOptions((prev) => {
+                              const next = [...prev] as [string, string, string, string]
+                              next[optIdx] = e.target.value
+                              return next
+                            })
+                          }
+                          placeholder={`Option ${optIdx + 1}`}
+                          className="h-8 flex-1 rounded-lg border border-slate-200 px-2.5"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Explanation (Optional)</label>
+                  <input
+                    value={qnExplanation}
+                    onChange={(e) => setQnExplanation(e.target.value)}
+                    placeholder="Shown to students after attempting"
+                    className="h-9 w-full rounded-lg border border-slate-200 px-3"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
+                <button type="button" onClick={() => setQuestionModalOpen(false)} className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600">
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingQuestion}
+                  className="rounded-lg bg-[#0B7A75] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096460] disabled:opacity-60"
+                >
+                  {savingQuestion ? 'Saving…' : editingQuestionId ? 'Update Question' : 'Save Question'}
                 </button>
               </div>
             </form>

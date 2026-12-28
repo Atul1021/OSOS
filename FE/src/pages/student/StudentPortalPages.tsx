@@ -502,11 +502,21 @@ export function StudentAssessmentsPage() {
 
   // Quiz Runner Modal
   const [activeQuiz, setActiveQuiz] = useState<StudentQuizDetail | null>(null)
-  const [answers, setAnswers] = useState<number[]>([])
+  const [answers, setAnswers] = useState<Array<number | number[] | string>>([])
   const [submittingQuiz, setSubmittingQuiz] = useState(false)
   const [quizResult, setQuizResult] = useState<{
     attempt: { score: number; totalMarks: number; percentage: number; passed: boolean }
-    breakdown: Array<{ questionId: string; selectedIndex: number; correctIndex: number; isCorrect: boolean; explanation: string | null }>
+    breakdown: Array<{
+      questionId: string
+      questionType?: string
+      selectedAnswer?: number | number[] | string | null
+      selectedIndex: number
+      correctIndex: number
+      correctIndices?: number[] | null
+      expectedAnswer?: string | null
+      isCorrect: boolean
+      explanation: string | null
+    }>
   } | null>(null)
 
   useEffect(() => {
@@ -544,7 +554,11 @@ export function StudentAssessmentsPage() {
     try {
       const res = await fetchStudentQuizDetailApi(quizId)
       setActiveQuiz(res.item)
-      setAnswers(new Array(res.item.questions.length).fill(-1))
+      setAnswers(
+        res.item.questions.map((q) =>
+          q.questionType === 'MULTI_CHOICE' ? [] : q.questionType === 'TEXT' ? '' : -1,
+        ),
+      )
       setQuizResult(null)
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to open quiz')
@@ -789,34 +803,91 @@ export function StudentAssessmentsPage() {
                         <span className="text-[10px] font-semibold text-slate-500">{qItem.marks} mark(s)</span>
                       </div>
                       <div className="space-y-1.5">
-                        {qItem.options.map((opt, optIdx) => {
-                          const selected = answers[idx] === optIdx
-                          const isCorrectOpt = br?.correctIndex === optIdx
-                          const isWrongSelected = br && selected && !br.isCorrect
-                          return (
-                            <label
-                              key={optIdx}
-                              className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 transition ${
-                                isCorrectOpt
-                                  ? 'border-emerald-400 bg-emerald-50 font-semibold text-emerald-900'
-                                  : isWrongSelected
-                                    ? 'border-rose-300 bg-rose-50 text-rose-800'
-                                    : selected
-                                      ? 'border-[#0B7A75] bg-[#eef8f6] font-semibold text-[#0B7A75]'
-                                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                              }`}
-                            >
-                              <input
-                                type="radio"
-                                name={`q-${qItem.id}`}
-                                disabled={Boolean(quizResult)}
-                                checked={selected}
-                                onChange={() => setAnswers((prev) => prev.map((a, i) => (i === idx ? optIdx : a)))}
-                              />
-                              <span>{opt}</span>
-                            </label>
-                          )
-                        })}
+                        {qItem.questionType === 'TEXT' ? (
+                          <div className="space-y-1.5">
+                            <input
+                              type="text"
+                              disabled={Boolean(quizResult)}
+                              value={typeof answers[idx] === 'string' ? (answers[idx] as string) : ''}
+                              onChange={(e) => setAnswers((prev) => prev.map((a, i) => (i === idx ? e.target.value : a)))}
+                              placeholder="Type your answer…"
+                              className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs outline-none focus:border-[#0B7A75]"
+                            />
+                            {br && br.expectedAnswer && (
+                              <div className={`text-[11px] font-semibold ${br.isCorrect ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                Expected answer: {br.expectedAnswer}
+                              </div>
+                            )}
+                          </div>
+                        ) : qItem.questionType === 'MULTI_CHOICE' ? (
+                          qItem.options.map((opt, optIdx) => {
+                            const selectedArr = Array.isArray(answers[idx]) ? (answers[idx] as number[]) : []
+                            const selected = selectedArr.includes(optIdx)
+                            const isCorrectOpt = br?.correctIndices?.includes(optIdx) ?? false
+                            const isWrongSelected = br && selected && !isCorrectOpt
+                            return (
+                              <label
+                                key={optIdx}
+                                className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 transition ${
+                                  isCorrectOpt
+                                    ? 'border-emerald-400 bg-emerald-50 font-semibold text-emerald-900'
+                                    : isWrongSelected
+                                      ? 'border-rose-300 bg-rose-50 text-rose-800'
+                                      : selected
+                                        ? 'border-[#0B7A75] bg-[#eef8f6] font-semibold text-[#0B7A75]'
+                                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  disabled={Boolean(quizResult)}
+                                  checked={selected}
+                                  onChange={(e) =>
+                                    setAnswers((prev) =>
+                                      prev.map((a, i) => {
+                                        if (i !== idx) return a
+                                        const curr = Array.isArray(a) ? a : []
+                                        return e.target.checked
+                                          ? [...curr, optIdx]
+                                          : curr.filter((x) => x !== optIdx)
+                                      }),
+                                    )
+                                  }
+                                />
+                                <span>{opt}</span>
+                              </label>
+                            )
+                          })
+                        ) : (
+                          qItem.options.map((opt, optIdx) => {
+                            const selected = answers[idx] === optIdx
+                            const isCorrectOpt = br?.correctIndex === optIdx
+                            const isWrongSelected = br && selected && !br.isCorrect
+                            return (
+                              <label
+                                key={optIdx}
+                                className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 transition ${
+                                  isCorrectOpt
+                                    ? 'border-emerald-400 bg-emerald-50 font-semibold text-emerald-900'
+                                    : isWrongSelected
+                                      ? 'border-rose-300 bg-rose-50 text-rose-800'
+                                      : selected
+                                        ? 'border-[#0B7A75] bg-[#eef8f6] font-semibold text-[#0B7A75]'
+                                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                <input
+                                  type="radio"
+                                  name={`q-${qItem.id}`}
+                                  disabled={Boolean(quizResult)}
+                                  checked={selected}
+                                  onChange={() => setAnswers((prev) => prev.map((a, i) => (i === idx ? optIdx : a)))}
+                                />
+                                <span>{opt}</span>
+                              </label>
+                            )
+                          })
+                        )}
                       </div>
                       {br?.explanation && <p className="text-[11px] text-slate-600">Explanation: {br.explanation}</p>}
                     </div>
