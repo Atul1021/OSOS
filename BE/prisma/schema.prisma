@@ -1449,8 +1449,7 @@ model QuestionBank {
   grade     Grade?     @relation(fields: [gradeId], references: [id], onDelete: SetNull)
   subject   Subject?   @relation(fields: [subjectId], references: [id], onDelete: SetNull)
   questions Question[]
-  createdBy   String?
-  updatedBy   String?
+  updatedBy String?
 }
 
 model Question {
@@ -1464,8 +1463,7 @@ model Question {
   createdBy      String?
   status         RecordStatus @default(ACTIVE)
   createdAt      DateTime     @default(now())
-  createdBy   String?
-  updatedBy   String?
+  updatedBy      String?
 
   bank     QuestionBank      @relation(fields: [questionBankId], references: [id], onDelete: Restrict)
   grade    Grade?            @relation(fields: [gradeId], references: [id], onDelete: SetNull)
