@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Download,
   Eye,
   FileText,
   Headphones,
@@ -24,9 +23,12 @@ import {
   X,
 } from 'lucide-react'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { HandwrittenCheckerModal, type AnnotationsMap } from '../../components/assignments/HandwrittenCheckerModal'
 import { Pagination } from '../../components/ui/Pagination'
 import { SelectDropdown } from '../../components/ui/SelectDropdown'
 import { getAccessToken } from '../../services/apiClient'
+import { fetchRegistrationConfig, type RegistrationFieldConfig } from '../../services/authClient'
+import { toFieldConfigMap, validateConfiguredText } from '../../utils/formConfigRules'
 import {
   fetchStudentAssignmentsApi,
   fetchStudentProgressApi,
@@ -404,13 +406,6 @@ export function StudentMyLearningPage({ initialSection = 'all' }: { initialSecti
                               >
                                 <Eye size={12} /> Preview
                               </button>
-                              <a
-                                href={`/api/content-library/${mat.id}/file?download=1`}
-                                download={mat.fileName}
-                                className="inline-flex items-center gap-1 rounded-lg bg-[#0B7A75] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#096460]"
-                              >
-                                <Download size={12} /> Download
-                              </a>
                             </div>
                           </td>
                         </tr>
@@ -450,13 +445,6 @@ export function StudentMyLearningPage({ initialSection = 'all' }: { initialSecti
                   <p className="text-[11px] text-slate-500">{previewData.fileName}</p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <a
-                    href={previewData.url}
-                    download={previewData.fileName}
-                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    Download
-                  </a>
                   <button
                     type="button"
                     onClick={closePreview}
@@ -470,11 +458,11 @@ export function StudentMyLearningPage({ initialSection = 'all' }: { initialSecti
                 {previewData.mimeType.startsWith('image/') ? (
                   <img src={previewData.url} alt={previewData.title} className="mx-auto max-h-full rounded-lg object-contain" />
                 ) : previewData.mimeType.startsWith('video/') ? (
-                  <video src={previewData.url} controls className="mx-auto max-h-full w-full rounded-lg" />
+                  <video src={previewData.url} controls controlsList="nodownload" className="mx-auto max-h-full w-full rounded-lg" />
                 ) : previewData.mimeType.startsWith('audio/') ? (
-                  <audio src={previewData.url} controls className="mx-auto mt-12 w-full max-w-md" />
+                  <audio src={previewData.url} controls controlsList="nodownload" className="mx-auto mt-12 w-full max-w-md" />
                 ) : (
-                  <iframe src={previewData.url} title={previewData.title} className="h-full w-full rounded-lg border bg-white" />
+                  <iframe src={`${previewData.url}#toolbar=0&navpanes=0`} title={previewData.title} className="h-full w-full rounded-lg border bg-white" />
                 )}
               </div>
             </div>
@@ -581,8 +569,8 @@ export function StudentAssessmentsPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-[#e5eeec] bg-white shadow-xs">
+    <div className="min-w-0 space-y-4">
+      <div className="min-w-0 overflow-hidden rounded-2xl border border-[#e5eeec] bg-white shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
           <div>
             <span className="text-[10px] font-bold tracking-wider text-[#0B7A75] uppercase">STUDENT QUIZZES &amp; ASSESSMENTS</span>
@@ -762,9 +750,9 @@ export function StudentAssessmentsPage() {
       {/* Interactive Quiz Runner Modal */}
       {activeQuiz &&
         createPortal(
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-            <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2.5 sm:p-4 backdrop-blur-xs">
+            <div className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-3.5">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">{activeQuiz.title}</h3>
                   <p className="text-[11px] text-slate-500">
@@ -924,7 +912,7 @@ export function StudentAssessmentsPage() {
 
 export function StudentHomeworkPage() {
   const notify = useAppStore((s) => s.notify)
-  const [tab, setTab] = useState<'ALL' | 'PENDING' | 'SUBMITTED' | 'EVALUATED'>('ALL')
+  const [tab, setTab] = useState<'ALL' | 'PENDING' | 'DRAFT' | 'SUBMITTED' | 'EVALUATED' | 'DUE_EXPIRED'>('ALL')
   const [subjects, setSubjects] = useState<StudentWorkspaceSubject[]>([])
   const [q, setQ] = useState('')
   const [subjectFilter, setSubjectFilter] = useState('')
@@ -939,13 +927,22 @@ export function StudentHomeworkPage() {
 
   // Submit / View Modal
   const [activeHw, setActiveHw] = useState<StudentHomeworkItem | null>(null)
+  const [hwMode, setHwMode] = useState<'HANDWRITTEN' | 'SYSTEM'>('HANDWRITTEN')
   const [responseText, setResponseText] = useState('')
-  const [attachmentName, setAttachmentName] = useState('')
+  const [hwAnswers, setHwAnswers] = useState<Array<number | number[] | string>>([])
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [hwFormError, setHwFormError] = useState('')
+  const [hwFieldErrors, setHwFieldErrors] = useState<Record<string, string>>({})
+  const [hwFieldCfg, setHwFieldCfg] = useState<Record<string, RegistrationFieldConfig>>({})
   const [submitting, setSubmitting] = useState(false)
+  const [viewCheckedOpen, setViewCheckedOpen] = useState(false)
 
   useEffect(() => {
     fetchStudentWorkspaceApi()
       .then((res) => setSubjects(res.subjects))
+      .catch(() => {})
+    fetchRegistrationConfig('ASSIGNMENT')
+      .then((res) => setHwFieldCfg(toFieldConfigMap(res.fields)))
       .catch(() => {})
   }, [])
 
@@ -976,35 +973,154 @@ export function StudentHomeworkPage() {
 
   const openHwModal = (hw: StudentHomeworkItem) => {
     setActiveHw(hw)
+    const defaultMode: 'HANDWRITTEN' | 'SYSTEM' =
+      hw.submission?.submissionMode ?? (hw.submissionMode === 'SYSTEM' ? 'SYSTEM' : 'HANDWRITTEN')
+    setHwMode(defaultMode)
     setResponseText(hw.submission?.responseText ?? '')
-    setAttachmentName(hw.submission?.attachmentName ?? '')
+    setSelectedFile(null)
+    setHwFormError('')
+    setHwFieldErrors({})
+    const savedAns = Array.isArray(hw.submission?.answers) ? hw.submission!.answers : null
+    setHwAnswers(
+      hw.questions.map((qn, i) =>
+        savedAns?.[i] !== undefined
+          ? savedAns[i]
+          : qn.questionType === 'MULTI_CHOICE'
+            ? []
+            : qn.questionType === 'TEXT'
+              ? ''
+              : -1,
+      ),
+    )
   }
 
-  const handleSubmitHw = async () => {
+  const handleFilePick = (file: File | null) => {
+    setHwFormError('')
+    setHwFieldErrors((prev) => ({ ...prev, file: '' }))
+    if (!file) {
+      setSelectedFile(null)
+      return
+    }
+    const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
+    if (!['pdf', 'jpg', 'jpeg', 'png'].includes(ext)) {
+      const msg = 'Only PDF, JPG, and PNG files are supported.'
+      setHwFieldErrors((prev) => ({ ...prev, file: msg }))
+      setSelectedFile(null)
+      return
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      const msg = 'File size must not exceed 10 MB.'
+      setHwFieldErrors((prev) => ({ ...prev, file: msg }))
+      setSelectedFile(null)
+      return
+    }
+    setSelectedFile(file)
+  }
+
+  const handleSubmitHw = async (action: 'DRAFT' | 'SUBMIT') => {
     if (!activeHw) return
-    if (responseText.trim().length < 3) {
-      notify('Please write your answer or submission notes.')
+    setHwFormError('')
+    setHwFieldErrors({})
+    if (activeHw.dueExpired) {
+      setHwFormError('Assignment due date has expired. Submissions are closed.')
+      return
+    }
+
+    const notesCfg: RegistrationFieldConfig = hwFieldCfg.hwStudentNotes ?? {
+      key: 'hwStudentNotes',
+      step: 2,
+      label: 'Student Notes',
+      kind: 'text',
+      visible: true,
+      required: true,
+      minLength: 5,
+      maxLength: 500,
+      errorMessage: 'Notes must be between 5 and 500 characters.',
+    }
+    const sysCfg: RegistrationFieldConfig = hwFieldCfg.hwSystemResponse ?? {
+      key: 'hwSystemResponse',
+      step: 2,
+      label: 'System-Based Answer',
+      kind: 'text',
+      visible: true,
+      required: true,
+      minLength: 3,
+      maxLength: 2000,
+      errorMessage: 'Answer must be between 3 and 2000 characters.',
+    }
+    const fileRequired = hwFieldCfg.hwStudentFile?.required !== false
+    const errs: Record<string, string> = {}
+
+    if (hwMode === 'HANDWRITTEN') {
+      if (action === 'SUBMIT' && fileRequired && !selectedFile && !activeHw.submission?.attachmentName) {
+        errs.file = hwFieldCfg.hwStudentFile?.errorMessage || 'Please upload your handwritten assignment file (PDF, JPG, or PNG).'
+      }
+      if (notesCfg.visible !== false) {
+        if (action === 'SUBMIT') {
+          const notesErr = validateConfiguredText(responseText, notesCfg)
+          if (notesErr) errs.notes = notesErr
+        } else if (notesCfg.maxLength && responseText.trim().length > notesCfg.maxLength) {
+          errs.notes = `Notes cannot exceed ${notesCfg.maxLength} characters.`
+        }
+      }
+    } else if (hwMode === 'SYSTEM') {
+      if (activeHw.questions.length > 0) {
+        if (action === 'SUBMIT') {
+          activeHw.questions.forEach((qn, qIdx) => {
+            const ans = hwAnswers[qIdx]
+            const filled = Array.isArray(ans)
+              ? ans.length > 0
+              : typeof ans === 'number'
+                ? ans >= 0
+                : typeof ans === 'string' && ans.trim().length > 0
+            if (!filled) {
+              errs[`q_${qIdx}`] = 'Please provide an answer for this question.'
+            } else if (qn.questionType === 'TEXT' && typeof ans === 'string') {
+              const textErr = validateConfiguredText(ans, sysCfg)
+              if (textErr) errs[`q_${qIdx}`] = textErr
+            }
+          })
+        }
+      } else if (action === 'SUBMIT') {
+        const sysErr = validateConfiguredText(responseText, sysCfg)
+        if (sysErr) errs.systemResponse = sysErr
+      } else if (sysCfg.maxLength && responseText.trim().length > sysCfg.maxLength) {
+        errs.systemResponse = `Answer cannot exceed ${sysCfg.maxLength} characters.`
+      }
+    }
+
+    if (Object.keys(errs).length > 0) {
+      setHwFieldErrors(errs)
       return
     }
     setSubmitting(true)
     try {
-      await submitStudentAssignmentApi(activeHw.id, {
+      const res = await submitStudentAssignmentApi(activeHw.id, {
+        action,
+        submissionMode: hwMode,
         responseText: responseText.trim(),
-        attachmentName: attachmentName.trim() || undefined,
+        answers: hwMode === 'SYSTEM' && activeHw.questions.length > 0 ? hwAnswers : undefined,
+        file: hwMode === 'HANDWRITTEN' ? selectedFile : null,
       })
-      notify(`Submitted "${activeHw.title}"`)
+      notify(
+        action === 'DRAFT'
+          ? `Draft saved for "${activeHw.title}"`
+          : `Submitted "${activeHw.title}" on ${new Date(res.submission.submittedAt).toLocaleString()}`,
+      )
       setActiveHw(null)
       await loadAssignments()
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Submission failed')
+      const msg = err instanceof Error ? err.message : 'Submission failed'
+      setHwFormError(msg)
+      notify(msg)
     } finally {
       setSubmitting(false)
     }
   }
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-[#e5eeec] bg-white shadow-xs">
+    <div className="min-w-0 space-y-4">
+      <div className="min-w-0 overflow-hidden rounded-2xl border border-[#e5eeec] bg-white shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
           <div>
             <span className="text-[10px] font-bold tracking-wider text-[#0B7A75] uppercase">STUDENT HOMEWORK &amp; ASSIGNMENTS</span>
@@ -1012,8 +1128,8 @@ export function StudentHomeworkPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
-              {(['ALL', 'PENDING', 'SUBMITTED', 'EVALUATED'] as const).map((tKey) => (
+            <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+              {(['ALL', 'PENDING', 'DRAFT', 'SUBMITTED', 'EVALUATED', 'DUE_EXPIRED'] as const).map((tKey) => (
                 <button
                   key={tKey}
                   type="button"
@@ -1025,7 +1141,17 @@ export function StudentHomeworkPage() {
                     tab === tKey ? 'bg-[#0B7A75] text-white' : 'text-slate-600 hover:bg-white'
                   }`}
                 >
-                  {tKey === 'ALL' ? 'All' : tKey === 'PENDING' ? 'Pending' : tKey === 'SUBMITTED' ? 'Submitted' : 'Evaluated'}
+                  {tKey === 'ALL'
+                    ? 'All'
+                    : tKey === 'PENDING'
+                      ? 'Pending'
+                      : tKey === 'DRAFT'
+                        ? 'Draft'
+                        : tKey === 'SUBMITTED'
+                          ? 'Submitted'
+                          : tKey === 'EVALUATED'
+                            ? 'Evaluated'
+                            : 'Due Expired'}
                 </button>
               ))}
             </div>
@@ -1078,11 +1204,94 @@ export function StudentHomeworkPage() {
             />
           ) : (
             <>
-              <div className="overflow-x-auto">
+              {/* Mobile / Tablet Card View (< lg) */}
+              <div className="space-y-3 lg:hidden">
+                {list.map((hw) => (
+                  <div key={hw.id} className="rounded-xl border border-slate-200 bg-slate-50/40 p-3.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-slate-900">{hw.title}</div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <span className="rounded bg-[#eef8f6] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#0B7A75]">
+                            {hw.code}
+                          </span>
+                          {hw.chapter?.title && <span className="text-[11px] text-slate-500">{hw.chapter.title}</span>}
+                        </div>
+                      </div>
+                      <div>
+                        {hw.submissionStatus === 'EVALUATED' ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                            <CheckCircle2 size={11} /> Evaluated · {hw.submission?.marksAwarded ?? 0}/{hw.maxMarks}
+                          </span>
+                        ) : hw.submissionStatus === 'SUBMITTED' ? (
+                          <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 ring-1 ring-sky-200">
+                            Submitted
+                          </span>
+                        ) : hw.submissionStatus === 'DRAFT' ? (
+                          <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-amber-200">
+                            Draft
+                          </span>
+                        ) : hw.submissionStatus === 'DUE_EXPIRED' ? (
+                          <span className="rounded-full bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200">
+                            Due Date Expired
+                          </span>
+                        ) : hw.submissionStatus === 'REVISION_NEEDED' ? (
+                          <span className="rounded-full bg-orange-50 px-2.5 py-0.5 text-[11px] font-semibold text-orange-700 ring-1 ring-orange-200">
+                            Revision Needed
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                            Pending
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-1 gap-1.5 border-t border-slate-200/70 pt-2.5 text-[11px] text-slate-600 sm:grid-cols-2">
+                      <div>
+                        <span className="font-semibold text-slate-700">Subject: </span>
+                        {hw.subject.name} ({hw.subject.code})
+                      </div>
+                      <div>
+                        <span className="font-semibold text-slate-700">Centre: </span>
+                        {hw.school ? hw.school.name : 'All Centres (Statewide)'}
+                      </div>
+                      <div>
+                        <span className="font-semibold text-slate-700">Mode: </span>
+                        {hw.submissionMode === 'HANDWRITTEN'
+                          ? 'Handwritten Upload'
+                          : hw.submissionMode === 'SYSTEM'
+                            ? 'System-Based'
+                            : 'Handwritten / System'} · {hw.maxMarks} Marks
+                      </div>
+                      <div>
+                        <span className="font-semibold text-slate-700">Due: </span>
+                        {hw.dueDate ? new Date(hw.dueDate).toLocaleDateString() : 'No deadline'}
+                      </div>
+                    </div>
+
+                    <div className="mt-3 flex justify-end border-t border-slate-200/70 pt-2.5">
+                      <button
+                        type="button"
+                        onClick={() => openHwModal(hw)}
+                        className="rounded-lg bg-[#0B7A75] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#096460]"
+                      >
+                        {hw.submissionStatus === 'EVALUATED' || hw.submissionStatus === 'SUBMITTED' || hw.dueExpired
+                          ? 'View'
+                          : hw.submissionStatus === 'DRAFT'
+                            ? 'Continue Draft'
+                            : 'Submit Work'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Compact Table (>= lg) */}
+              <div className="hidden overflow-x-auto lg:block">
                 <table className="w-full border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-                      <th className="px-3 py-2.5">Code</th>
                       <th className="px-3 py-2.5">
                         <button
                           type="button"
@@ -1092,11 +1301,10 @@ export function StudentHomeworkPage() {
                           }}
                           className="hover:text-slate-900"
                         >
-                          Assignment Title {sortBy === 'title' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                          Assignment {sortBy === 'title' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
                         </button>
                       </th>
-                      <th className="px-3 py-2.5">Subject</th>
-                      <th className="px-3 py-2.5">Max Marks</th>
+                      <th className="px-3 py-2.5">Subject &amp; Centre</th>
                       <th className="px-3 py-2.5">
                         <button
                           type="button"
@@ -1106,7 +1314,7 @@ export function StudentHomeworkPage() {
                           }}
                           className="hover:text-slate-900"
                         >
-                          Due Date {sortBy === 'dueDate' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                          Mode &amp; Due {sortBy === 'dueDate' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
                         </button>
                       </th>
                       <th className="px-3 py-2.5">Status</th>
@@ -1116,28 +1324,57 @@ export function StudentHomeworkPage() {
                   <tbody className="divide-y divide-slate-100">
                     {list.map((hw) => (
                       <tr key={hw.id} className="hover:bg-slate-50/70">
-                        <td className="whitespace-nowrap px-3 py-2.5">
-                          <span className="rounded bg-[#eef8f6] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0B7A75]">
-                            {hw.code}
-                          </span>
-                        </td>
                         <td className="px-3 py-2.5">
                           <div className="font-semibold text-slate-900">{hw.title}</div>
-                          {hw.chapter?.title && <div className="text-[11px] text-slate-500">{hw.chapter.title}</div>}
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            <span className="rounded bg-[#eef8f6] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#0B7A75]">
+                              {hw.code}
+                            </span>
+                            {hw.chapter?.title && <span className="text-[11px] text-slate-500">{hw.chapter.title}</span>}
+                          </div>
                         </td>
-                        <td className="px-3 py-2.5 text-slate-700">{hw.subject.name}</td>
-                        <td className="px-3 py-2.5 text-slate-600">{hw.maxMarks} Marks</td>
-                        <td className="whitespace-nowrap px-3 py-2.5 text-slate-500">
-                          {hw.dueDate ? new Date(hw.dueDate).toLocaleDateString() : 'No deadline'}
+                        <td className="px-3 py-2.5 text-slate-700">
+                          <div className="font-semibold text-slate-800">
+                            {hw.subject.name}{' '}
+                            <span className="font-normal text-slate-500">({hw.subject.code})</span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-500">
+                            {hw.school ? hw.school.name : 'All Centres (Statewide)'}
+                          </div>
                         </td>
-                        <td className="px-3 py-2.5">
+                        <td className="px-3 py-2.5 text-slate-600">
+                          <div className="font-semibold text-slate-800">
+                            {hw.submissionMode === 'HANDWRITTEN'
+                              ? 'Handwritten Upload'
+                              : hw.submissionMode === 'SYSTEM'
+                                ? 'System-Based'
+                                : 'Handwritten / System'}{' '}
+                            · {hw.maxMarks} Marks
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-500">
+                            {hw.dueDate ? `Due ${new Date(hw.dueDate).toLocaleDateString()}` : 'No deadline'}
+                          </div>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5">
                           {hw.submissionStatus === 'EVALUATED' ? (
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
-                              <CheckCircle2 size={11} /> {hw.submission?.marksAwarded ?? 0}/{hw.maxMarks}
+                              <CheckCircle2 size={11} /> Evaluated · {hw.submission?.marksAwarded ?? 0}/{hw.maxMarks}
                             </span>
                           ) : hw.submissionStatus === 'SUBMITTED' ? (
                             <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 ring-1 ring-sky-200">
                               Submitted
+                            </span>
+                          ) : hw.submissionStatus === 'DRAFT' ? (
+                            <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200">
+                              Draft
+                            </span>
+                          ) : hw.submissionStatus === 'DUE_EXPIRED' ? (
+                            <span className="rounded-full bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200">
+                              Due Date Expired
+                            </span>
+                          ) : hw.submissionStatus === 'REVISION_NEEDED' ? (
+                            <span className="rounded-full bg-orange-50 px-2.5 py-0.5 text-[11px] font-semibold text-orange-700 ring-1 ring-orange-200">
+                              Revision Needed
                             </span>
                           ) : (
                             <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-amber-200">
@@ -1151,7 +1388,11 @@ export function StudentHomeworkPage() {
                             onClick={() => openHwModal(hw)}
                             className="rounded-lg bg-[#0B7A75] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#096460]"
                           >
-                            {hw.submissionStatus === 'PENDING' ? 'Submit Work' : 'View / Update'}
+                            {hw.submissionStatus === 'PENDING'
+                              ? 'Submit Work'
+                              : hw.submissionStatus === 'DRAFT'
+                                ? 'Continue Draft'
+                                : 'View'}
                           </button>
                         </td>
                       </tr>
@@ -1180,58 +1421,332 @@ export function StudentHomeworkPage() {
       {/* Submit / View Homework Modal */}
       {activeHw &&
         createPortal(
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-            <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl">
-              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2.5 sm:p-4 backdrop-blur-xs">
+            <div className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-3.5">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">{activeHw.title}</h3>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {activeHw.code} · {activeHw.title}
+                  </h3>
                   <p className="text-[11px] text-slate-500">
-                    {activeHw.subject.name} · Max Marks: {activeHw.maxMarks}
+                    {activeHw.subject.name} · Max Marks: {activeHw.maxMarks} ·{' '}
+                    {activeHw.dueDate ? `Due: ${new Date(activeHw.dueDate).toLocaleDateString()}` : 'No deadline'}
                   </p>
                 </div>
                 <button type="button" onClick={() => setActiveHw(null)} className="rounded p-1 text-slate-400 hover:bg-slate-100">
                   <X size={16} />
                 </button>
               </div>
-              <div className="space-y-3 p-5 text-xs">
-                {activeHw.instructions && (
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-slate-700">
-                    <div className="mb-1 text-[10px] font-bold text-slate-500 uppercase">Instructions</div>
-                    {activeHw.instructions}
+              <div className="space-y-3 overflow-y-auto p-5 text-xs">
+                {(activeHw.description || activeHw.instructions) && (
+                  <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-slate-700">
+                    {activeHw.description && (
+                      <div>
+                        <span className="font-bold text-slate-600">Description: </span>
+                        {activeHw.description}
+                      </div>
+                    )}
+                    {activeHw.instructions && (
+                      <div>
+                        <span className="font-bold text-slate-600">Instructions: </span>
+                        {activeHw.instructions}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {activeHw.dueExpired && activeHw.submissionStatus === 'DUE_EXPIRED' && (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 font-semibold text-rose-800">
+                    Due Date Expired — This assignment can no longer be submitted or edited.
+                  </div>
+                )}
+
+                {activeHw.submission?.status === 'SUBMITTED' && (
+                  <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-sky-900">
+                    <div className="font-bold">
+                      Submitted on {new Date(activeHw.submission.submittedAt).toLocaleString()}
+                    </div>
+                    <div className="text-[11px] text-sky-700">Awaiting teacher evaluation.</div>
                   </div>
                 )}
 
                 {activeHw.submission?.status === 'EVALUATED' && (
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-900">
                     <div className="font-bold">
-                      Evaluated: {activeHw.submission.marksAwarded}/{activeHw.maxMarks} Marks
+                      Evaluated: {activeHw.submission.marksAwarded} / {activeHw.maxMarks} Marks
                     </div>
                     {activeHw.submission.feedback && <div className="mt-1">Feedback: {activeHw.submission.feedback}</div>}
+                    {activeHw.submission.evaluatedAt && (
+                      <div className="mt-0.5 text-[10px] text-emerald-700">
+                        Evaluated on {new Date(activeHw.submission.evaluatedAt).toLocaleString()}
+                      </div>
+                    )}
                   </div>
                 )}
 
-                <div>
-                  <label className="mb-1 block font-semibold text-slate-700">Your Answer / Submission Notes *</label>
-                  <textarea
-                    rows={4}
-                    disabled={activeHw.submission?.status === 'EVALUATED'}
-                    value={responseText}
-                    onChange={(e) => setResponseText(e.target.value)}
-                    placeholder="Write your homework solution or summary here…"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-[#0B7A75]"
-                  />
-                </div>
+                {(() => {
+                  const isLocked =
+                    activeHw.dueExpired ||
+                    activeHw.submission?.status === 'SUBMITTED' ||
+                    activeHw.submission?.status === 'EVALUATED'
+                  return (
+                    <>
+                      {activeHw.submissionMode === 'BOTH' && (
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-slate-700">Submission Method:</span>
+                          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
+                            <button
+                              type="button"
+                              disabled={isLocked}
+                              onClick={() => {
+                                setHwMode('HANDWRITTEN')
+                                setHwFormError('')
+                              }}
+                              className={`rounded-md px-3 py-1 transition ${
+                                hwMode === 'HANDWRITTEN' ? 'bg-[#0B7A75] text-white' : 'text-slate-600'
+                              }`}
+                            >
+                              Handwritten Upload
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isLocked}
+                              onClick={() => {
+                                setHwMode('SYSTEM')
+                                setHwFormError('')
+                              }}
+                              className={`rounded-md px-3 py-1 transition ${
+                                hwMode === 'SYSTEM' ? 'bg-[#0B7A75] text-white' : 'text-slate-600'
+                              }`}
+                            >
+                              System-Based (Online)
+                            </button>
+                          </div>
+                        </div>
+                      )}
 
-                <div>
-                  <label className="mb-1 block font-semibold text-slate-700">Attachment Reference (Optional)</label>
-                  <input
-                    disabled={activeHw.submission?.status === 'EVALUATED'}
-                    value={attachmentName}
-                    onChange={(e) => setAttachmentName(e.target.value)}
-                    placeholder="e.g., science_ch1_notebook.pdf"
-                    className="h-9 w-full rounded-lg border border-slate-200 px-3 outline-none focus:border-[#0B7A75]"
-                  />
-                </div>
+                      {hwMode === 'HANDWRITTEN' ? (
+                        <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                          <div>
+                            <label className="mb-1 block font-semibold text-slate-700">
+                              Upload Handwritten Copy (PDF, JPG, PNG · Max 10 MB)
+                              {hwFieldCfg.hwStudentFile?.required !== false && <span className="ml-0.5 text-rose-500">*</span>}
+                            </label>
+                            <input
+                              type="file"
+                              disabled={isLocked}
+                              accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                              onChange={(e) => handleFilePick(e.target.files?.[0] ?? null)}
+                              className={`block w-full rounded-lg border bg-white p-2 text-xs ${hwFieldErrors.file ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'}`}
+                            />
+                            {(selectedFile || activeHw.submission?.attachmentName) && (
+                              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-[#0B7A75]">
+                                <span>
+                                  Selected: {selectedFile ? `${selectedFile.name} (${(selectedFile.size / 1024 / 1024).toFixed(2)} MB)` : activeHw.submission?.attachmentName}
+                                </span>
+                                {!selectedFile && activeHw.submission?.id && activeHw.submission?.attachmentName && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setViewCheckedOpen(true)}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-[#0B7A75] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#096460]"
+                                  >
+                                    <Eye size={12} />
+                                    {activeHw.submission.status === 'EVALUATED' || activeHw.submission.status === 'REVISION_NEEDED'
+                                      ? 'View Checked Copy'
+                                      : 'View Uploaded Copy'}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                            {hwFieldErrors.file && (
+                              <p className="mt-1 text-[11px] font-medium text-rose-600">{hwFieldErrors.file}</p>
+                            )}
+                          </div>
+                          {hwFieldCfg.hwStudentNotes?.visible !== false && (() => {
+                            const notesReq = hwFieldCfg.hwStudentNotes?.required !== false
+                            const notesMax = hwFieldCfg.hwStudentNotes?.maxLength || 500
+                            return (
+                              <div>
+                                <div className="mb-1 flex items-center justify-between">
+                                  <label className="font-semibold text-slate-700">
+                                    {hwFieldCfg.hwStudentNotes?.label || 'Notes'}
+                                    {notesReq ? <span className="ml-0.5 text-rose-500">*</span> : ' (Optional)'}
+                                  </label>
+                                  <span className="text-[10px] font-medium text-slate-400">
+                                    {responseText.length} / {notesMax}
+                                  </span>
+                                </div>
+                                <textarea
+                                  rows={2}
+                                  disabled={isLocked}
+                                  maxLength={notesMax}
+                                  value={responseText}
+                                  onChange={(e) => {
+                                    setResponseText(e.target.value)
+                                    setHwFieldErrors((prev) => ({ ...prev, notes: '' }))
+                                  }}
+                                  placeholder="Enter notes or summary for the teacher…"
+                                  className={`w-full rounded-lg border bg-white px-3 py-2 outline-none focus:border-[#0B7A75] ${hwFieldErrors.notes ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'}`}
+                                />
+                                {hwFieldErrors.notes && (
+                                  <p className="mt-1 text-[11px] font-medium text-rose-600">{hwFieldErrors.notes}</p>
+                                )}
+                              </div>
+                            )
+                          })()}
+                        </div>
+                      ) : (
+                        <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                          {activeHw.questions.length > 0 ? (
+                            activeHw.questions.map((qn, qIdx) => {
+                              const sysMax = hwFieldCfg.hwSystemResponse?.maxLength || 2000
+                              const qErr = hwFieldErrors[`q_${qIdx}`]
+                              return (
+                                <div key={qn.id} className={`space-y-1.5 rounded-lg border bg-white p-3 ${qErr ? 'border-rose-300' : 'border-slate-200'}`}>
+                                  <div className="flex items-center justify-between">
+                                    <span className="font-bold text-slate-900">
+                                      {qIdx + 1}. {qn.prompt}
+                                    </span>
+                                    <span className="text-[10px] font-semibold text-slate-500">{qn.marks} mark(s)</span>
+                                  </div>
+                                  {qn.questionType === 'TEXT' ? (
+                                    <div>
+                                      <textarea
+                                        rows={2}
+                                        disabled={isLocked}
+                                        maxLength={sysMax}
+                                        value={typeof hwAnswers[qIdx] === 'string' ? (hwAnswers[qIdx] as string) : ''}
+                                        onChange={(e) => {
+                                          setHwAnswers((prev) => prev.map((a, i) => (i === qIdx ? e.target.value : a)))
+                                          setHwFieldErrors((prev) => ({ ...prev, [`q_${qIdx}`]: '' }))
+                                        }}
+                                        placeholder="Type your answer…"
+                                        className={`w-full rounded-lg border px-3 py-2 outline-none focus:border-[#0B7A75] ${qErr ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'}`}
+                                      />
+                                      <div className="mt-0.5 flex items-center justify-between">
+                                        {qErr ? <p className="text-[11px] font-medium text-rose-600">{qErr}</p> : <span />}
+                                        <span className="text-[10px] text-slate-400">
+                                          {(typeof hwAnswers[qIdx] === 'string' ? (hwAnswers[qIdx] as string) : '').length} / {sysMax}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  ) : qn.questionType === 'MULTI_CHOICE' ? (
+                                    <div className="space-y-1">
+                                      {qn.options.map((opt, oIdx) => {
+                                        const arr = Array.isArray(hwAnswers[qIdx]) ? (hwAnswers[qIdx] as number[]) : []
+                                        const checked = arr.includes(oIdx)
+                                        return (
+                                          <label key={oIdx} className="flex cursor-pointer items-center gap-2 rounded border border-slate-200 px-2.5 py-1.5">
+                                            <input
+                                              type="checkbox"
+                                              disabled={isLocked}
+                                              checked={checked}
+                                              onChange={(e) => {
+                                                setHwAnswers((prev) =>
+                                                  prev.map((a, i) => {
+                                                    if (i !== qIdx) return a
+                                                    const curr = Array.isArray(a) ? a : []
+                                                    return e.target.checked ? [...curr, oIdx] : curr.filter((x) => x !== oIdx)
+                                                  }),
+                                                )
+                                                setHwFieldErrors((prev) => ({ ...prev, [`q_${qIdx}`]: '' }))
+                                              }}
+                                            />
+                                            <span>{opt}</span>
+                                          </label>
+                                        )
+                                      })}
+                                      {qErr && <p className="mt-1 text-[11px] font-medium text-rose-600">{qErr}</p>}
+                                    </div>
+                                  ) : (
+                                    <div className="space-y-1">
+                                      {qn.options.map((opt, oIdx) => (
+                                        <label key={oIdx} className="flex cursor-pointer items-center gap-2 rounded border border-slate-200 px-2.5 py-1.5">
+                                          <input
+                                            type="radio"
+                                            name={`hwq-${qn.id}`}
+                                            disabled={isLocked}
+                                            checked={hwAnswers[qIdx] === oIdx}
+                                            onChange={() => {
+                                              setHwAnswers((prev) => prev.map((a, i) => (i === qIdx ? oIdx : a)))
+                                              setHwFieldErrors((prev) => ({ ...prev, [`q_${qIdx}`]: '' }))
+                                            }}
+                                          />
+                                          <span>{opt}</span>
+                                        </label>
+                                      ))}
+                                      {qErr && <p className="mt-1 text-[11px] font-medium text-rose-600">{qErr}</p>}
+                                    </div>
+                                  )}
+                                </div>
+                              )
+                            })
+                          ) : (() => {
+                            const sysMax = hwFieldCfg.hwSystemResponse?.maxLength || 2000
+                            return (
+                              <div>
+                                <div className="mb-1 flex items-center justify-between">
+                                  <label className="font-semibold text-slate-700">
+                                    {hwFieldCfg.hwSystemResponse?.label || 'Your Answer / Solution'} <span className="text-rose-500">*</span>
+                                  </label>
+                                  <span className="text-[10px] font-medium text-slate-400">
+                                    {responseText.length} / {sysMax}
+                                  </span>
+                                </div>
+                                <textarea
+                                  rows={4}
+                                  disabled={isLocked}
+                                  maxLength={sysMax}
+                                  value={responseText}
+                                  onChange={(e) => {
+                                    setResponseText(e.target.value)
+                                    setHwFieldErrors((prev) => ({ ...prev, systemResponse: '' }))
+                                  }}
+                                  placeholder="Write your assignment solution here…"
+                                  className={`w-full rounded-lg border bg-white px-3 py-2 outline-none focus:border-[#0B7A75] ${hwFieldErrors.systemResponse ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'}`}
+                                />
+                                {hwFieldErrors.systemResponse && (
+                                  <p className="mt-1 text-[11px] font-medium text-rose-600">{hwFieldErrors.systemResponse}</p>
+                                )}
+                              </div>
+                            )
+                          })()}
+                        </div>
+                      )}
+
+                      {hwFormError && <p className="text-[11px] font-semibold text-rose-600">{hwFormError}</p>}
+
+                      {Array.isArray(activeHw.submission?.history) && activeHw.submission!.history!.length > 0 && (
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                          <div className="mb-1 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                            Submission &amp; Evaluation History
+                          </div>
+                          <div className="space-y-1">
+                            {activeHw.submission!.history!.map((h) => (
+                              <div key={h.id} className="text-[11px] text-slate-600">
+                                • {new Date(h.createdAt).toLocaleString()} —{' '}
+                                <span className="font-semibold">
+                                  {h.action === 'DRAFT_SAVED'
+                                    ? 'Draft Saved'
+                                    : h.action === 'SUBMITTED'
+                                      ? 'Submitted'
+                                      : h.action === 'EVALUATED'
+                                        ? 'Evaluated'
+                                        : h.action === 'REVISION_NEEDED'
+                                          ? 'Revision Needed'
+                                          : h.action}
+                                </span>
+                                {h.note
+                                  ? ` (${String(h.note).replace(/\(EVALUATED\)/g, '(Evaluated)').replace(/\(REVISION_NEEDED\)/g, '(Revision Needed)')})`
+                                  : ''}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )
+                })()}
               </div>
               <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
                 <button
@@ -1241,21 +1756,49 @@ export function StudentHomeworkPage() {
                 >
                   Close
                 </button>
-                {activeHw.submission?.status !== 'EVALUATED' && (
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => void handleSubmitHw()}
-                    className="rounded-lg bg-[#0B7A75] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096460] disabled:opacity-60"
-                  >
-                    {submitting ? 'Submitting…' : 'Submit Assignment'}
-                  </button>
-                )}
+                {!activeHw.dueExpired &&
+                  activeHw.submission?.status !== 'SUBMITTED' &&
+                  activeHw.submission?.status !== 'EVALUATED' && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => void handleSubmitHw('DRAFT')}
+                        className="rounded-lg border border-[#b9ddd6] bg-[#eef8f6] px-3.5 py-2 text-xs font-semibold text-[#0B7A75] hover:bg-[#dff2ee] disabled:opacity-60"
+                      >
+                        Save as Draft
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => void handleSubmitHw('SUBMIT')}
+                        className="rounded-lg bg-[#0B7A75] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096460] disabled:opacity-60"
+                      >
+                        {submitting ? 'Submitting…' : 'Submit Assignment'}
+                      </button>
+                    </>
+                  )}
               </div>
             </div>
           </div>,
           document.body,
         )}
+      {viewCheckedOpen && activeHw?.submission?.id && activeHw.submission.attachmentName && (
+        <HandwrittenCheckerModal
+          open={viewCheckedOpen}
+          mode="readonly"
+          submissionId={activeHw.submission.id}
+          fileName={activeHw.submission.attachmentName}
+          fileMime={activeHw.submission.attachmentMime}
+          assignmentTitle={activeHw.title}
+          maxMarks={activeHw.maxMarks}
+          initialAnnotations={activeHw.submission.annotations as AnnotationsMap | null}
+          readOnlyMarks={activeHw.submission.marksAwarded}
+          readOnlyStatus={activeHw.submission.status}
+          readOnlyFeedback={activeHw.submission.feedback}
+          onClose={() => setViewCheckedOpen(false)}
+        />
+      )}
     </div>
   )
 }

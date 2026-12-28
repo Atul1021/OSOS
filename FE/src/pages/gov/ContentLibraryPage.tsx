@@ -342,7 +342,15 @@ export function ContentLibraryPage() {
           contentTypeId: formTypeId || null,
           learningOutcomeIds: formLoIds,
         })
-        notify('Content details updated')
+        if (file) {
+          const vfd = new FormData()
+          vfd.append('file', file)
+          vfd.append('changeNote', 'Replaced file via Edit')
+          await uploadContentVersionApi(editingItem.id, vfd)
+          notify('Content details and file updated')
+        } else {
+          notify('Content details updated')
+        }
       } else if (file) {
         const fd = new FormData()
         fd.append('file', file)
@@ -1009,46 +1017,49 @@ export function ContentLibraryPage() {
                   <div className="text-[11px] font-bold tracking-wider text-[#0B7A75] uppercase">
                     2. File &amp; Content Details
                   </div>
-                  {!editingItem && (
-                    <div>
-                      <label className="mb-1 block font-semibold text-slate-700">
-                        {contentFieldCfg.file?.label ?? 'Learning Material File'} * (max {contentFieldCfg.file?.maxSizeMb ?? 100} MB)
-                      </label>
-                      <label
-                        onDragOver={(e) => {
-                          e.preventDefault()
-                          setDragActive(true)
-                        }}
-                        onDragLeave={() => setDragActive(false)}
-                        onDrop={(e) => {
-                          e.preventDefault()
-                          setDragActive(false)
-                          validateFileSelection(e.dataTransfer.files?.[0] ?? null)
-                        }}
-                        className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-4 text-center transition ${
-                          dragActive
-                            ? 'border-[#0B7A75] bg-[#eef8f6]'
-                            : 'border-slate-300 bg-slate-50/70 hover:border-[#0B7A75]/60'
-                        }`}
-                      >
-                        <UploadCloud className="mb-1.5 h-6 w-6 text-[#0B7A75]" />
-                        <span className="text-xs font-semibold text-slate-800">
-                          {file ? file.name : 'Drag & drop a file here, or click to browse'}
-                        </span>
-                        <span className="mt-0.5 text-[11px] text-slate-500">
-                          {file
-                            ? `${formatBytes(file.size)} · Ready to preview or submit`
-                            : 'PDF, DOC, PPT, Image, Video, Audio, E-Book (.exe blocked)'}
-                        </span>
-                        <input
-                          type="file"
-                          onChange={(e) => validateFileSelection(e.target.files?.[0] ?? null)}
-                          className="hidden"
-                        />
-                      </label>
-                      {fileError && <p className="mt-1 text-[11px] font-medium text-rose-600">{fileError}</p>}
-                    </div>
-                  )}
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">
+                      {contentFieldCfg.file?.label ?? 'Learning Material File'}
+                      {editingItem ? ' (Optional — upload to replace)' : ' *'} (max {contentFieldCfg.file?.maxSizeMb ?? 100} MB)
+                    </label>
+                    <label
+                      onDragOver={(e) => {
+                        e.preventDefault()
+                        setDragActive(true)
+                      }}
+                      onDragLeave={() => setDragActive(false)}
+                      onDrop={(e) => {
+                        e.preventDefault()
+                        setDragActive(false)
+                        validateFileSelection(e.dataTransfer.files?.[0] ?? null)
+                      }}
+                      className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-4 text-center transition ${
+                        dragActive
+                          ? 'border-[#0B7A75] bg-[#eef8f6]'
+                          : 'border-slate-300 bg-slate-50/70 hover:border-[#0B7A75]/60'
+                      }`}
+                    >
+                      <UploadCloud className="mb-1.5 h-6 w-6 text-[#0B7A75]" />
+                      <span className="text-xs font-semibold text-slate-800">
+                        {file
+                          ? file.name
+                          : editingItem
+                            ? `Current: ${editingItem.fileName} — click or drag to replace`
+                            : 'Drag & drop a file here, or click to browse'}
+                      </span>
+                      <span className="mt-0.5 text-[11px] text-slate-500">
+                        {file
+                          ? `${formatBytes(file.size)} · Ready to preview or submit`
+                          : 'PDF, DOC, PPT, Image, Video, Audio, E-Book (.exe blocked)'}
+                      </span>
+                      <input
+                        type="file"
+                        onChange={(e) => validateFileSelection(e.target.files?.[0] ?? null)}
+                        className="hidden"
+                      />
+                    </label>
+                    {fileError && <p className="mt-1 text-[11px] font-medium text-rose-600">{fileError}</p>}
+                  </div>
 
                   <div>
                     <label className="mb-1 block font-semibold text-slate-700">
@@ -1141,7 +1152,7 @@ export function ContentLibraryPage() {
 
               <div className="flex shrink-0 items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/70 px-5 py-3">
                 <div>
-                  {!editingItem && file && (
+                  {file && (
                     <button
                       type="button"
                       onClick={handlePreSubmitPreview}
@@ -1189,13 +1200,6 @@ export function ContentLibraryPage() {
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <a
-                    href={previewData.url}
-                    download={previewData.fileName}
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    Download
-                  </a>
                   <button
                     type="button"
                     onClick={closePreview}
@@ -1209,28 +1213,21 @@ export function ContentLibraryPage() {
                 {previewData.mimeType.startsWith('image/') || /\.(png|jpg|jpeg|webp|svg)$/i.test(previewData.fileName) ? (
                   <img src={previewData.url} alt={previewData.title} className="mx-auto max-h-[52vh] rounded-lg object-contain shadow" />
                 ) : previewData.mimeType.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(previewData.fileName) ? (
-                  <video src={previewData.url} controls className="mx-auto max-h-[52vh] w-full rounded-lg bg-black shadow" />
+                  <video src={previewData.url} controls controlsList="nodownload" className="mx-auto max-h-[52vh] w-full rounded-lg bg-black shadow" />
                 ) : previewData.mimeType.startsWith('audio/') || /\.(mp3|wav|ogg|m4a)$/i.test(previewData.fileName) ? (
                   <div className="mx-auto max-w-md rounded-xl bg-white p-6 text-center shadow">
                     <Music className="mx-auto mb-3 h-10 w-10 text-[#0B7A75]" />
-                    <audio src={previewData.url} controls className="w-full" />
+                    <audio src={previewData.url} controls controlsList="nodownload" className="w-full" />
                   </div>
                 ) : previewData.mimeType === 'application/pdf' || previewData.fileName.toLowerCase().endsWith('.pdf') ? (
-                  <iframe src={previewData.url} title={previewData.title} className="h-[52vh] w-full rounded-lg border bg-white" />
+                  <iframe src={`${previewData.url}#toolbar=0&navpanes=0`} title={previewData.title} className="h-[52vh] w-full rounded-lg border bg-white" />
                 ) : (
                   <div className="mx-auto max-w-md rounded-xl bg-white p-6 text-center shadow">
                     <FileText className="mx-auto mb-2 h-10 w-10 text-[#0B7A75]" />
                     <div className="text-sm font-bold text-slate-900">{previewData.fileName}</div>
                     <p className="mt-1 text-xs text-slate-500">
-                      Browser inline preview is unavailable for this document format. You can download and open it locally.
+                      Browser inline preview is unavailable for this document format.
                     </p>
-                    <a
-                      href={previewData.url}
-                      download={previewData.fileName}
-                      className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0B7A75] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096460]"
-                    >
-                      Download File
-                    </a>
                   </div>
                 )}
               </div>

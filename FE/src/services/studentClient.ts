@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPatch, apiPost } from './apiClient'
+import { apiDelete, apiGet, apiPatch, apiPost, apiPostFormData } from './apiClient'
 
 export interface StudentWorkspaceProfile {
   fullName: string
@@ -93,25 +93,59 @@ export interface StudentQuizDetail extends StudentQuizSummary {
   }>
 }
 
+export interface StudentHomeworkQuestionItem {
+  id: string
+  questionType: 'SINGLE_CHOICE' | 'MULTI_CHOICE' | 'TEXT'
+  displayOrder: number
+  prompt: string
+  options: string[]
+  marks: number
+}
+
+export interface StudentHomeworkHistoryItem {
+  id: string
+  action: string
+  status: string
+  marksAwarded: number | null
+  feedback: string | null
+  actorRole: string | null
+  note: string | null
+  createdAt: string
+}
+
 export interface StudentHomeworkItem {
   id: string
   code: string
   title: string
+  description: string | null
   instructions: string | null
+  submissionMode: 'HANDWRITTEN' | 'SYSTEM' | 'BOTH'
   grade: { id: string; name: string }
   subject: { id: string; code: string; name: string }
   chapter: { id: string; title: string } | null
+  school?: { id: string; name: string; udiseCode: string } | null
   maxMarks: number
   dueDate: string | null
-  submissionStatus: 'PENDING' | 'SUBMITTED' | 'EVALUATED' | 'REVISION_NEEDED'
+  dueExpired: boolean
+  questions: StudentHomeworkQuestionItem[]
+  submissionStatus: 'PENDING' | 'DRAFT' | 'SUBMITTED' | 'EVALUATED' | 'REVISION_NEEDED' | 'DUE_EXPIRED'
   submission: {
     id: string
+    submissionMode: 'HANDWRITTEN' | 'SYSTEM'
     responseText: string
+    answers: Array<number | number[] | string> | null
+    attachmentUrl: string | null
     attachmentName: string | null
+    attachmentMime: string | null
+    attachmentSize: number | null
     status: string
     marksAwarded: number | null
     feedback: string | null
+    annotations?: Record<string, unknown[]> | null
+    evaluatedAt: string | null
+    draftSavedAt: string | null
     submittedAt: string
+    history?: StudentHomeworkHistoryItem[]
   } | null
 }
 
@@ -193,7 +227,7 @@ export async function submitStudentQuizAttemptApi(
 export async function fetchStudentAssignmentsApi(params?: {
   q?: string
   subjectId?: string
-  status?: 'ALL' | 'PENDING' | 'SUBMITTED' | 'EVALUATED' | 'REVISION_NEEDED'
+  status?: 'ALL' | 'PENDING' | 'DRAFT' | 'SUBMITTED' | 'EVALUATED' | 'REVISION_NEEDED' | 'DUE_EXPIRED'
   sortBy?: string
   sortDir?: 'asc' | 'desc'
   page?: number
@@ -212,9 +246,29 @@ export async function fetchStudentAssignmentsApi(params?: {
 
 export async function submitStudentAssignmentApi(
   id: string,
-  payload: { responseText: string; attachmentName?: string },
-): Promise<{ ok: true }> {
-  return apiPost(`/api/student/assignments/${id}/submit`, payload)
+  payload: {
+    action: 'DRAFT' | 'SUBMIT'
+    submissionMode: 'HANDWRITTEN' | 'SYSTEM'
+    responseText?: string
+    answers?: Array<number | number[] | string>
+    file?: File | null
+  },
+): Promise<{ ok: true; submission: NonNullable<StudentHomeworkItem['submission']> }> {
+  if (payload.file) {
+    const fd = new FormData()
+    fd.append('action', payload.action)
+    fd.append('submissionMode', payload.submissionMode)
+    fd.append('responseText', payload.responseText ?? '')
+    if (payload.answers) fd.append('answers', JSON.stringify(payload.answers))
+    fd.append('file', payload.file)
+    return apiPostFormData(`/api/student/assignments/${id}/submit`, fd)
+  }
+  return apiPost(`/api/student/assignments/${id}/submit`, {
+    action: payload.action,
+    submissionMode: payload.submissionMode,
+    responseText: payload.responseText ?? '',
+    answers: payload.answers,
+  })
 }
 
 export async function fetchStudentProgressApi(): Promise<StudentProgressResponse> {
@@ -282,10 +336,20 @@ export async function deleteManageQuizApi(id: string): Promise<{ ok: true }> {
   return apiDelete(`/api/student/manage/quizzes/${id}`)
 }
 
+export async function fetchManageCentresApi(): Promise<{
+  items: Array<{ id: string; name: string; udiseCode: string }>
+  isCentreScoped: boolean
+  mySchoolId: string | null
+}> {
+  return apiGet('/api/student/manage/centres')
+}
+
 export async function fetchManageAssignmentsApi(params?: {
   q?: string
   gradeId?: string
   subjectId?: string
+  schoolId?: string
+  submissionMode?: string
   status?: string
   page?: number
   pageSize?: number
@@ -294,6 +358,8 @@ export async function fetchManageAssignmentsApi(params?: {
   if (params?.q) qs.set('q', params.q)
   if (params?.gradeId) qs.set('gradeId', params.gradeId)
   if (params?.subjectId) qs.set('subjectId', params.subjectId)
+  if (params?.schoolId) qs.set('schoolId', params.schoolId)
+  if (params?.submissionMode) qs.set('submissionMode', params.submissionMode)
   if (params?.status) qs.set('status', params.status)
   if (params?.page) qs.set('page', String(params.page))
   if (params?.pageSize) qs.set('pageSize', String(params.pageSize))
@@ -302,13 +368,25 @@ export async function fetchManageAssignmentsApi(params?: {
 
 export async function createManageAssignmentApi(payload: {
   title: string
+  description?: string
   instructions?: string
+  submissionMode?: 'HANDWRITTEN' | 'SYSTEM' | 'BOTH'
   gradeId: string
   subjectId: string
   chapterId?: string | null
+  schoolId?: string | null
   maxMarks: number
   dueDate?: string | null
   status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED'
+  questions?: Array<{
+    questionType?: 'SINGLE_CHOICE' | 'MULTI_CHOICE' | 'TEXT'
+    prompt: string
+    options: string[]
+    correctIndex: number
+    correctIndices?: number[]
+    expectedAnswer?: string | null
+    marks: number
+  }>
 }): Promise<{ item: any }> {
   return apiPost('/api/student/manage/assignments', payload)
 }
@@ -317,13 +395,18 @@ export async function deleteManageAssignmentApi(id: string): Promise<{ ok: true 
   return apiDelete(`/api/student/manage/assignments/${id}`)
 }
 
-export async function fetchAssignmentSubmissionsApi(homeworkId: string): Promise<{ items: any[] }> {
+export async function fetchAssignmentSubmissionsApi(homeworkId: string): Promise<{ homework?: any; items: any[] }> {
   return apiGet(`/api/student/manage/assignments/${homeworkId}/submissions`)
 }
 
 export async function evaluateSubmissionApi(
   submissionId: string,
-  payload: { marksAwarded: number; feedback?: string; status: 'EVALUATED' | 'REVISION_NEEDED' },
+  payload: {
+    marksAwarded: number
+    feedback?: string
+    status: 'EVALUATED' | 'REVISION_NEEDED'
+    annotations?: Record<string, unknown[]> | null
+  },
 ): Promise<{ item: any }> {
   return apiPost(`/api/student/manage/submissions/${submissionId}/evaluate`, payload)
 }
@@ -357,6 +440,7 @@ export interface QuestionBankQuestionItem {
   stem: string
   difficulty: 'EASY' | 'MEDIUM' | 'HARD'
   marks: number
+  hint?: string
   explanation: string
   options: string[]
   correctIndex: number
@@ -416,7 +500,7 @@ export async function fetchBankQuestionsApi(params?: {
 }
 
 export async function createBankQuestionApi(payload: {
-  questionBankId: string
+  questionBankId?: string | null
   gradeId?: string | null
   subjectId?: string | null
   chapterId?: string | null
@@ -425,6 +509,7 @@ export async function createBankQuestionApi(payload: {
   stem: string
   difficulty: 'EASY' | 'MEDIUM' | 'HARD'
   marks: number
+  hint?: string
   explanation?: string
   options: string[]
   correctIndex: number
@@ -446,6 +531,7 @@ export async function updateBankQuestionApi(
     stem: string
     difficulty: 'EASY' | 'MEDIUM' | 'HARD'
     marks: number
+    hint?: string
     explanation?: string
     options: string[]
     correctIndex: number

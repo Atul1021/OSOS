@@ -8,6 +8,7 @@ import {
   FolderPlus,
   History,
   Pencil,
+  PenTool,
   Plus,
   RefreshCw,
   Search,
@@ -15,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { usePermissionCheck } from '../../components/auth/PermissionGate'
+import { HandwrittenCheckerModal, type AnnotationsMap } from '../../components/assignments/HandwrittenCheckerModal'
 import { ModuleLogDrawer } from '../../components/overlays/ModuleLogDrawer'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Pagination } from '../../components/ui/Pagination'
@@ -31,6 +33,7 @@ import {
   fetchAssignmentSubmissionsApi,
   fetchBankQuestionsApi,
   fetchManageAssignmentsApi,
+  fetchManageCentresApi,
   fetchManageQuizzesApi,
   fetchQuestionBanksApi,
   updateBankQuestionApi,
@@ -48,6 +51,31 @@ import { fetchRegistrationConfig, type RegistrationFieldConfig } from '../../ser
 import { useAppStore } from '../../store/useAppStore'
 import { toFieldConfigMap, validateConfiguredSelect, validateConfiguredText } from '../../utils/formConfigRules'
 
+const UI_LABELS: Record<string, string> = {
+  PUBLISHED: 'Published',
+  DRAFT: 'Draft',
+  ARCHIVED: 'Archived',
+  HANDWRITTEN: 'Handwritten Upload',
+  SYSTEM: 'System-Based',
+  BOTH: 'Handwritten / System',
+  DRAFT_SAVED: 'Draft Saved',
+  SUBMITTED: 'Submitted',
+  EVALUATED: 'Evaluated',
+  REVISION_NEEDED: 'Revision Needed',
+  DUE_EXPIRED: 'Due Date Expired',
+  SINGLE_CHOICE: 'Radio Button',
+  MULTI_CHOICE: 'Multi Selection',
+  TEXT: 'Text Box',
+  EASY: 'Easy',
+  MEDIUM: 'Medium',
+  HARD: 'Hard',
+}
+
+function formatUiLabel(val?: string | null): string {
+  if (!val) return '—'
+  return UI_LABELS[val] ?? val.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+}
+
 interface QuestionDraft {
   questionType: 'SINGLE_CHOICE' | 'MULTI_CHOICE' | 'TEXT'
   prompt: string
@@ -62,8 +90,8 @@ interface QuestionDraft {
 export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' | 'assignments' }) {
   const notify = useAppStore((s) => s.notify)
   const { hasPermission } = usePermissionCheck()
-  const canCreate = hasPermission('enrolment:create')
-  const canEdit = hasPermission('enrolment:edit')
+  const canCreate = hasPermission('enrolment:create') || hasPermission('assessments:create') || hasPermission('assessments:manage')
+  const canEdit = hasPermission('enrolment:edit') || hasPermission('assessments:manage')
   const canDelete = hasPermission('enrolment:delete')
 
   const [tab, setTab] = useState<'quizzes' | 'question-bank' | 'assignments'>(initialTab ?? 'quizzes')
@@ -77,11 +105,16 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
   const [grades, setGrades] = useState<SyllabusMetaGrade[]>([])
   const [subjects, setSubjects] = useState<SyllabusMetaSubject[]>([])
   const [chapters, setChapters] = useState<SyllabusChapterItem[]>([])
+  const [centres, setCentres] = useState<Array<{ id: string; name: string; udiseCode: string }>>([])
+  const [isCentreScoped, setIsCentreScoped] = useState(false)
+  const [mySchoolId, setMySchoolId] = useState<string | null>(null)
 
   // Filters & sorting
   const [q, setQ] = useState('')
   const [gradeFilter, setGradeFilter] = useState('')
   const [subjectFilter, setSubjectFilter] = useState('')
+  const [centreFilter, setCentreFilter] = useState('')
+  const [modeFilter, setModeFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [bankFilter, setBankFilter] = useState('')
   const [difficultyFilter, setDifficultyFilter] = useState('')
@@ -161,26 +194,46 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
   const [qnCorrectIndex, setQnCorrectIndex] = useState(0)
   const [qnCorrectIndices, setQnCorrectIndices] = useState<number[]>([0])
   const [qnExpectedAnswer, setQnExpectedAnswer] = useState('')
+  const [qnHint, setQnHint] = useState('')
   const [qnExplanation, setQnExplanation] = useState('')
   const [savingQuestion, setSavingQuestion] = useState(false)
 
   // Create Assignment Modal
   const [hwModalOpen, setHwModalOpen] = useState(false)
   const [hwTitle, setHwTitle] = useState('')
+  const [hwDescription, setHwDescription] = useState('')
   const [hwInstructions, setHwInstructions] = useState('')
+  const [hwSubmissionMode, setHwSubmissionMode] = useState<'HANDWRITTEN' | 'SYSTEM' | 'BOTH'>('BOTH')
   const [hwGradeId, setHwGradeId] = useState('')
   const [hwSubjectId, setHwSubjectId] = useState('')
   const [hwChapterId, setHwChapterId] = useState('')
+  const [hwSchoolId, setHwSchoolId] = useState('')
   const [hwMaxMarks, setHwMaxMarks] = useState(10)
   const [hwDueDate, setHwDueDate] = useState('')
+  const [hwQuestions, setHwQuestions] = useState<QuestionDraft[]>([
+    {
+      questionType: 'TEXT',
+      prompt: '',
+      options: ['', '', '', ''],
+      correctIndex: 0,
+      correctIndices: [0],
+      expectedAnswer: '',
+      marks: 2,
+      explanation: '',
+    },
+  ])
   const [savingHw, setSavingHw] = useState(false)
 
   // Evaluate Submissions Modal
   const [evalTarget, setEvalTarget] = useState<any | null>(null)
+  const [evalHomeworkDetail, setEvalHomeworkDetail] = useState<any | null>(null)
   const [submissions, setSubmissions] = useState<any[]>([])
   const [evalMarks, setEvalMarks] = useState<Record<string, number>>({})
+  const [evalStatusMap, setEvalStatusMap] = useState<Record<string, 'EVALUATED' | 'REVISION_NEEDED'>>({})
   const [evalFeedback, setEvalFeedback] = useState<Record<string, string>>({})
+  const [evalErrors, setEvalErrors] = useState<Record<string, { marks?: string; status?: string; feedback?: string }>>({})
   const [evaluatingId, setEvaluatingId] = useState<string | null>(null)
+  const [checkerSub, setCheckerSub] = useState<any | null>(null)
 
   const [quizFieldCfg, setQuizFieldCfg] = useState<Record<string, RegistrationFieldConfig>>({})
   const [qbFieldCfg, setQbFieldCfg] = useState<Record<string, RegistrationFieldConfig>>({})
@@ -192,9 +245,10 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
 
   const loadMeta = useCallback(async () => {
     try {
-      const [meta, tree, qzCfgRes, qbCfgRes, hwCfgRes] = await Promise.all([
+      const [meta, tree, centreRes, qzCfgRes, qbCfgRes, hwCfgRes] = await Promise.all([
         fetchSyllabusMeta(),
         fetchSyllabusTree(),
+        fetchManageCentresApi(),
         fetchRegistrationConfig('QUIZ'),
         fetchRegistrationConfig('QUESTION_BANK'),
         fetchRegistrationConfig('ASSIGNMENT'),
@@ -202,6 +256,9 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
       setGrades(meta.grades)
       setSubjects(meta.subjects)
       setChapters(tree.items)
+      setCentres(centreRes.items)
+      setIsCentreScoped(centreRes.isCentreScoped)
+      setMySchoolId(centreRes.mySchoolId)
       setQuizFieldCfg(toFieldConfigMap(qzCfgRes.fields))
       setQbFieldCfg(toFieldConfigMap(qbCfgRes.fields))
       setHwFieldCfg(toFieldConfigMap(hwCfgRes.fields))
@@ -213,36 +270,48 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
   const loadData = useCallback(async () => {
     setLoading(true)
     try {
+      const needQuizzes = initialTab !== 'assignments'
+      const needAssignments = initialTab !== 'quizzes'
       const [qzRes, hwRes, qbRes, qnRes] = await Promise.all([
-        fetchManageQuizzesApi({
-          q: q.trim() || undefined,
-          gradeId: gradeFilter || undefined,
-          subjectId: subjectFilter || undefined,
-          status: statusFilter || undefined,
-          page: tab === 'quizzes' ? page : 1,
-          pageSize,
-        }),
-        fetchManageAssignmentsApi({
-          q: q.trim() || undefined,
-          gradeId: gradeFilter || undefined,
-          subjectId: subjectFilter || undefined,
-          status: statusFilter || undefined,
-          page: tab === 'assignments' ? page : 1,
-          pageSize,
-        }),
-        fetchQuestionBanksApi({
-          gradeId: gradeFilter || undefined,
-          subjectId: subjectFilter || undefined,
-        }),
-        fetchBankQuestionsApi({
-          q: q.trim() || undefined,
-          questionBankId: bankFilter || undefined,
-          gradeId: gradeFilter || undefined,
-          subjectId: subjectFilter || undefined,
-          difficulty: difficultyFilter || undefined,
-          page: tab === 'question-bank' ? page : 1,
-          pageSize: tab === 'question-bank' ? pageSize : 50,
-        }),
+        needQuizzes
+          ? fetchManageQuizzesApi({
+              q: q.trim() || undefined,
+              gradeId: gradeFilter || undefined,
+              subjectId: subjectFilter || undefined,
+              status: statusFilter || undefined,
+              page: tab === 'quizzes' ? page : 1,
+              pageSize,
+            })
+          : Promise.resolve({ items: [], total: 0, page: 1, pageSize }),
+        needAssignments
+          ? fetchManageAssignmentsApi({
+              q: q.trim() || undefined,
+              gradeId: gradeFilter || undefined,
+              subjectId: subjectFilter || undefined,
+              schoolId: centreFilter || undefined,
+              submissionMode: modeFilter || undefined,
+              status: statusFilter || undefined,
+              page: tab === 'assignments' ? page : 1,
+              pageSize,
+            })
+          : Promise.resolve({ items: [], total: 0, page: 1, pageSize }),
+        needQuizzes
+          ? fetchQuestionBanksApi({
+              gradeId: gradeFilter || undefined,
+              subjectId: subjectFilter || undefined,
+            })
+          : Promise.resolve({ items: [], total: 0 }),
+        needQuizzes
+          ? fetchBankQuestionsApi({
+              q: q.trim() || undefined,
+              questionBankId: bankFilter || undefined,
+              gradeId: gradeFilter || undefined,
+              subjectId: subjectFilter || undefined,
+              difficulty: difficultyFilter || undefined,
+              page: tab === 'question-bank' ? page : 1,
+              pageSize: tab === 'question-bank' ? pageSize : 50,
+            })
+          : Promise.resolve({ items: [], total: 0, page: 1, pageSize }),
       ])
       setQuizzes(qzRes.items)
       setQuizzesTotal(qzRes.total)
@@ -256,7 +325,7 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
     } finally {
       setLoading(false)
     }
-  }, [q, gradeFilter, subjectFilter, statusFilter, bankFilter, difficultyFilter, tab, page, pageSize, notify])
+  }, [initialTab, q, gradeFilter, subjectFilter, centreFilter, modeFilter, statusFilter, bankFilter, difficultyFilter, tab, page, pageSize, notify])
 
   useEffect(() => {
     void loadMeta()
@@ -359,6 +428,7 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
     setQnCorrectIndex(0)
     setQnCorrectIndices([0])
     setQnExpectedAnswer('')
+    setQnHint('')
     setQnExplanation('')
     setQnErrors({})
     setQuestionModalOpen(true)
@@ -387,6 +457,7 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
     setQnCorrectIndex(item.correctIndex)
     setQnCorrectIndices(item.correctIndices?.length ? item.correctIndices : [item.correctIndex])
     setQnExpectedAnswer(item.expectedAnswer ?? '')
+    setQnHint(item.hint ?? '')
     setQnExplanation(item.explanation ?? '')
     setQnErrors({})
     setQuestionModalOpen(true)
@@ -428,13 +499,14 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
   const handleSaveQuestion = async (e: FormEvent) => {
     e.preventDefault()
     const errs: Record<string, string> = {}
-    const bankErr = validateConfiguredSelect(qnBankId, qbFieldCfg.qnBankId) ?? (!qnBankId ? 'Please select a Question Bank.' : null)
-    const stemErr = validateConfiguredText(qnStem, qbFieldCfg.qnStem) ?? (qnStem.trim().length < 3 ? 'Question Stem must be at least 3 characters.' : null)
+    if (!qnSubjectId && !qnBankId) errs.qnSubjectId = 'Please select a Subject.'
+    const stemErr = validateConfiguredText(qnStem, qbFieldCfg.qnStem) ?? (qnStem.trim().length < 3 ? 'Question Title must be at least 3 characters.' : null)
     const diffErr = validateConfiguredSelect(qnDifficulty, qbFieldCfg.qnDifficulty)
+    const hintErr = validateConfiguredText(qnHint, qbFieldCfg.qnHint)
     const explErr = validateConfiguredText(qnExplanation, qbFieldCfg.qnExplanation)
-    if (bankErr) errs.qnBankId = bankErr
     if (stemErr) errs.qnStem = stemErr
     if (diffErr) errs.qnDifficulty = diffErr
+    if (hintErr) errs.qnHint = hintErr
     if (explErr) errs.qnExplanation = explErr
     if (qnMarks < 1 || qnMarks > 20) errs.qnMarks = qbFieldCfg.qnMarks?.errorMessage || 'Marks must be between 1 and 20.'
 
@@ -453,7 +525,7 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
     setSavingQuestion(true)
     try {
       const payload = {
-        questionBankId: qnBankId,
+        questionBankId: qnBankId || undefined,
         gradeId: qnGradeId || null,
         subjectId: qnSubjectId || null,
         chapterId: qnChapterId || null,
@@ -462,6 +534,7 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
         stem: qnStem.trim(),
         difficulty: qnDifficulty,
         marks: qnMarks,
+        hint: qnHint.trim() || undefined,
         explanation: qnExplanation.trim() || undefined,
         options: cleanOpts,
         correctIndex: safeCorrect,
@@ -492,8 +565,28 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
     setHwGradeId(gId)
     setHwSubjectId(sId)
     setHwChapterId('')
+    setHwTitle('')
+    setHwDescription('')
+    setHwInstructions('')
+    setHwSubmissionMode('BOTH')
+    setHwGradeId(gId)
+    setHwSubjectId(sId)
+    setHwChapterId('')
+    setHwSchoolId(isCentreScoped ? mySchoolId ?? '' : centreFilter === 'STATEWIDE' ? '' : centreFilter)
     setHwMaxMarks(10)
     setHwDueDate('')
+    setHwQuestions([
+      {
+        questionType: 'TEXT',
+        prompt: '',
+        options: ['', '', '', ''],
+        correctIndex: 0,
+        correctIndices: [0],
+        expectedAnswer: '',
+        marks: 2,
+        explanation: '',
+      },
+    ])
     setHwErrors({})
     setHwModalOpen(true)
   }
@@ -617,15 +710,32 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
     const subErr = validateConfiguredSelect(hwSubjectId, hwFieldCfg.hwSubjectId) ?? (!hwSubjectId ? 'Subject is required.' : null)
     const chapErr = validateConfiguredSelect(hwChapterId, hwFieldCfg.hwChapterId)
     const titleErr = validateConfiguredText(hwTitle, hwFieldCfg.hwTitle) ?? (hwTitle.trim().length < 3 ? 'Assignment Title must be at least 3 characters.' : null)
+    const descErr = validateConfiguredText(hwDescription, hwFieldCfg.hwDescription)
     const instErr = validateConfiguredText(hwInstructions, hwFieldCfg.hwInstructions)
     const dueErr = validateConfiguredSelect(hwDueDate, hwFieldCfg.hwDueDate)
     if (gradeErr) errs.hwGradeId = gradeErr
     if (subErr) errs.hwSubjectId = subErr
     if (chapErr) errs.hwChapterId = chapErr
     if (titleErr) errs.hwTitle = titleErr
+    if (descErr) errs.hwDescription = descErr
     if (instErr) errs.hwInstructions = instErr
     if (dueErr) errs.hwDueDate = dueErr
     if (hwMaxMarks < 1 || hwMaxMarks > 100) errs.hwMaxMarks = hwFieldCfg.hwMaxMarks?.errorMessage || 'Max Marks must be between 1 and 100.'
+
+    const needsSystemQs = hwSubmissionMode === 'SYSTEM'
+    const filledHwQs = hwQuestions.filter((x) => x.prompt.trim().length > 0 || x.options.some((o) => o.trim().length > 0))
+    if (needsSystemQs && filledHwQs.length === 0) {
+      errs.hwQuestions = 'Add at least 1 online question for System-Based assignment.'
+    }
+    filledHwQs.forEach((item, idx) => {
+      if (item.prompt.trim().length < 3) {
+        errs[`hwQPrompt_${idx}`] = 'Question prompt must be at least 3 characters.'
+      }
+      if (item.questionType !== 'TEXT') {
+        const cleanOpts = item.options.map((o) => o.trim()).filter(Boolean)
+        if (cleanOpts.length < 2) errs[`hwQOpts_${idx}`] = 'Enter at least 2 options.'
+      }
+    })
     setHwErrors(errs)
     if (Object.keys(errs).length > 0) return
 
@@ -633,13 +743,34 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
     try {
       await createManageAssignmentApi({
         title: hwTitle.trim(),
+        description: hwDescription.trim() || undefined,
         instructions: hwInstructions.trim() || undefined,
+        submissionMode: hwSubmissionMode,
         gradeId: hwGradeId,
         subjectId: hwSubjectId,
         chapterId: hwChapterId || null,
+        schoolId: isCentreScoped ? mySchoolId : hwSchoolId || null,
         maxMarks: hwMaxMarks,
         dueDate: hwDueDate || null,
         status: 'PUBLISHED',
+        questions:
+          hwSubmissionMode === 'HANDWRITTEN'
+            ? []
+            : filledHwQs.map((item) => {
+                const cleanOpts = item.questionType === 'TEXT' ? [] : item.options.map((o) => o.trim()).filter(Boolean)
+                return {
+                  questionType: item.questionType,
+                  prompt: item.prompt.trim(),
+                  options: cleanOpts,
+                  correctIndex: item.correctIndex < cleanOpts.length ? item.correctIndex : 0,
+                  correctIndices:
+                    item.questionType === 'MULTI_CHOICE'
+                      ? item.correctIndices.filter((i) => i < cleanOpts.length)
+                      : [],
+                  expectedAnswer: item.questionType === 'TEXT' ? item.expectedAnswer.trim() || null : null,
+                  marks: item.marks,
+                }
+              }),
       })
       notify('Assignment published successfully')
       setHwModalOpen(false)
@@ -655,15 +786,19 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
     setEvalTarget(hw)
     try {
       const res = await fetchAssignmentSubmissionsApi(hw.id)
+      setEvalHomeworkDetail(res.homework ?? null)
       setSubmissions(res.items)
       const marksMap: Record<string, number> = {}
       const fbMap: Record<string, string> = {}
+      const stMap: Record<string, 'EVALUATED' | 'REVISION_NEEDED'> = {}
       for (const s of res.items) {
         marksMap[s.id] = s.marksAwarded ?? hw.maxMarks
         fbMap[s.id] = s.feedback ?? ''
+        stMap[s.id] = s.status === 'REVISION_NEEDED' ? 'REVISION_NEEDED' : 'EVALUATED'
       }
       setEvalMarks(marksMap)
       setEvalFeedback(fbMap)
+      setEvalStatusMap(stMap)
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to load submissions')
     }
@@ -675,11 +810,11 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
   const showAssignmentTab = initialTab !== 'quizzes'
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <div className="min-w-0 space-y-4">
+      <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         {/* Top Tabs & Primary Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 px-4 py-3">
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {showQuizTabs && (
               <>
                 <button
@@ -727,7 +862,7 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setLogsOpen(true)}
@@ -768,8 +903,8 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
         </div>
 
         {/* Filter Bar */}
-        <div className="grid grid-cols-1 gap-2.5 border-b border-slate-100 bg-slate-50/50 px-4 py-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="relative lg:col-span-2">
+        <div className="grid grid-cols-1 gap-2.5 border-b border-slate-100 bg-slate-50/50 px-4 py-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="relative sm:col-span-2 lg:col-span-1">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input
               value={q}
@@ -807,43 +942,87 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
             }}
           />
           {tab === 'question-bank' ? (
-            <div className="flex gap-2">
-              <div className="flex-1">
-                <SelectDropdown
-                  size="sm"
-                  value={bankFilter}
-                  placeholder="All Banks"
-                  options={[
-                    { value: '', label: 'All Banks' },
-                    ...questionBanks.map((b) => ({
-                      value: b.id,
-                      label: `${b.title}${b.subject ? ` · ${b.subject.name}` : ''} (${b._count?.questions ?? 0})`,
-                    })),
-                  ]}
-                  onChange={(v) => {
-                    setBankFilter(v)
-                    setPage(1)
-                  }}
-                />
-              </div>
-              <div className="w-32">
-                <SelectDropdown
-                  size="sm"
-                  value={difficultyFilter}
-                  placeholder="Difficulty"
-                  options={[
-                    { value: '', label: 'All Levels' },
-                    { value: 'EASY', label: 'Easy' },
-                    { value: 'MEDIUM', label: 'Medium' },
-                    { value: 'HARD', label: 'Hard' },
-                  ]}
-                  onChange={(v) => {
-                    setDifficultyFilter(v)
-                    setPage(1)
-                  }}
-                />
-              </div>
-            </div>
+            <>
+              <SelectDropdown
+                size="sm"
+                value={bankFilter}
+                placeholder="All Banks"
+                options={[
+                  { value: '', label: 'All Banks' },
+                  ...questionBanks.map((b) => ({
+                    value: b.id,
+                    label: `${b.title}${b.subject ? ` · ${b.subject.name}` : ''} (${b._count?.questions ?? 0})`,
+                  })),
+                ]}
+                onChange={(v) => {
+                  setBankFilter(v)
+                  setPage(1)
+                }}
+              />
+              <SelectDropdown
+                size="sm"
+                value={difficultyFilter}
+                placeholder="Difficulty"
+                options={[
+                  { value: '', label: 'All Levels' },
+                  { value: 'EASY', label: 'Easy' },
+                  { value: 'MEDIUM', label: 'Medium' },
+                  { value: 'HARD', label: 'Hard' },
+                ]}
+                onChange={(v) => {
+                  setDifficultyFilter(v)
+                  setPage(1)
+                }}
+              />
+            </>
+          ) : tab === 'assignments' ? (
+            <>
+              <SelectDropdown
+                size="sm"
+                searchable
+                value={centreFilter}
+                placeholder="All Centres"
+                options={[
+                  { value: '', label: 'All Centres' },
+                  { value: 'STATEWIDE', label: 'All Centres (Statewide)' },
+                  ...centres.map((c) => ({ value: c.id, label: `${c.name} (${c.udiseCode})` })),
+                ]}
+                onChange={(v) => {
+                  setCentreFilter(v)
+                  setPage(1)
+                }}
+              />
+              <SelectDropdown
+                size="sm"
+                value={modeFilter}
+                placeholder="All Modes"
+                options={[
+                  { value: '', label: 'All Modes' },
+                  { value: 'HANDWRITTEN', label: 'Handwritten' },
+                  { value: 'SYSTEM', label: 'System-Based' },
+                  { value: 'BOTH', label: 'Both' },
+                ]}
+                onChange={(v) => {
+                  setModeFilter(v)
+                  setPage(1)
+                }}
+              />
+              <SelectDropdown
+                size="sm"
+                value={statusFilter}
+                placeholder="All Statuses"
+                options={[
+                  { value: '', label: 'All Statuses' },
+                  { value: 'PUBLISHED', label: 'Published' },
+                  { value: 'DRAFT', label: 'Draft' },
+                  { value: 'ARCHIVED', label: 'Archived' },
+                ]}
+                onChange={(v) => {
+                  setStatusFilter(v)
+                  setPage(1)
+                }}
+              />
+            </>
           ) : (
             <SelectDropdown
               size="sm"
@@ -883,7 +1062,8 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
                   <table className="w-full border-collapse text-left text-xs">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-                        <th className="px-3 py-2.5">Question Stem</th>
+                        <th className="px-3 py-2.5">Question Title</th>
+                        <th className="px-3 py-2.5">Hint</th>
                         <th className="px-3 py-2.5">Bank</th>
                         <th className="px-3 py-2.5">Grade &amp; Subject</th>
                         <th className="px-3 py-2.5">Difficulty</th>
@@ -899,6 +1079,9 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
                             <div className="mt-0.5 text-[11px] text-slate-500">
                               {item.options.length} options · Answer: {item.options[item.correctIndex] ?? '—'}
                             </div>
+                          </td>
+                          <td className="max-w-[180px] px-3 py-2.5 text-[11px] text-slate-600">
+                            {item.hint ? item.hint : '—'}
                           </td>
                           <td className="px-3 py-2.5">
                             <span className="rounded bg-[#eef8f6] px-2 py-0.5 text-[11px] font-semibold text-[#0B7A75]">
@@ -919,7 +1102,7 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
                                     : 'bg-amber-50 text-amber-700 ring-amber-200'
                               }`}
                             >
-                              {item.difficulty}
+                              {formatUiLabel(item.difficulty)}
                             </span>
                           </td>
                           <td className="px-3 py-2.5 font-semibold text-slate-700">{item.marks}</td>
@@ -982,24 +1165,93 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
             />
           ) : (
             <>
-              <div className="overflow-x-auto">
+              {/* Mobile / Tablet Card View (< lg) */}
+              <div className="space-y-3 lg:hidden">
+                {sortedList.map((item) => (
+                  <div key={item.id} className="rounded-xl border border-slate-200 bg-slate-50/40 p-3.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-slate-900">{item.title}</div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <span className="rounded bg-[#eef8f6] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#0B7A75]">
+                            {item.code}
+                          </span>
+                          {item.chapter?.title && <span className="text-[11px] text-slate-500">{item.chapter.title}</span>}
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                        {formatUiLabel(item.status)}
+                      </span>
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-1 gap-1.5 border-t border-slate-200/70 pt-2.5 text-[11px] text-slate-600 sm:grid-cols-2">
+                      <div>
+                        <span className="font-semibold text-slate-700">Subject: </span>
+                        {item.grade?.name} · {item.subject?.name}{item.subject?.code ? ` (${item.subject.code})` : ''}
+                      </div>
+                      {tab === 'assignments' && (
+                        <div>
+                          <span className="font-semibold text-slate-700">Centre: </span>
+                          {item.school ? `${item.school.name} (${item.school.udiseCode})` : 'All Centres (Statewide)'}
+                        </div>
+                      )}
+                      <div>
+                        <span className="font-semibold text-slate-700">{tab === 'quizzes' ? 'Quiz: ' : 'Mode: '}</span>
+                        {tab === 'quizzes'
+                          ? `${item.questions?.length ?? 0} Qs · ${item.durationMins} min · ${item._count?.attempts ?? 0} Attempts`
+                          : `${formatUiLabel(item.submissionMode || 'BOTH')} · ${item.maxMarks} Marks`}
+                      </div>
+                      <div>
+                        <span className="font-semibold text-slate-700">Due: </span>
+                        {item.dueDate ? new Date(item.dueDate).toLocaleDateString() : 'No deadline'}
+                      </div>
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-slate-200/70 pt-2.5">
+                      {tab === 'assignments' && (
+                        <button
+                          type="button"
+                          onClick={() => void openSubmissionsModal(item)}
+                          className="rounded-lg border border-[#b9ddd6] bg-[#eef8f6] px-3 py-1.5 text-[11px] font-semibold text-[#0B7A75] hover:bg-[#dff2ee]"
+                        >
+                          Submissions ({item._count?.submissions ?? 0})
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (tab === 'quizzes') await deleteManageQuizApi(item.id)
+                            else await deleteManageAssignmentApi(item.id)
+                            notify(`${tab === 'quizzes' ? 'Quiz' : 'Assignment'} deleted`)
+                            await loadData()
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> Delete
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Compact Table (>= lg) */}
+              <div className="hidden overflow-x-auto lg:block">
                 <table className="w-full border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-                      <th className="px-3 py-2.5">Code</th>
                       <th className="px-3 py-2.5">
                         <button type="button" onClick={() => handleSort('title')} className="hover:text-slate-900">
-                          Title {sortBy === 'title' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                          {tab === 'quizzes' ? 'Quiz' : 'Assignment'} {sortBy === 'title' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
                         </button>
                       </th>
-                      <th className="px-3 py-2.5">Grade &amp; Subject</th>
-                      <th className="px-3 py-2.5">{tab === 'quizzes' ? 'Questions / Time' : 'Max Marks'}</th>
+                      <th className="px-3 py-2.5">{tab === 'assignments' ? 'Subject & Centre' : 'Grade & Subject'}</th>
                       <th className="px-3 py-2.5">
                         <button type="button" onClick={() => handleSort('dueDate')} className="hover:text-slate-900">
-                          Due Date {sortBy === 'dueDate' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                          {tab === 'quizzes' ? 'Details & Due' : 'Mode & Due'} {sortBy === 'dueDate' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
                         </button>
                       </th>
-                      <th className="px-3 py-2.5">{tab === 'quizzes' ? 'Attempts' : 'Submissions'}</th>
                       <th className="px-3 py-2.5">Status</th>
                       <th className="px-3 py-2.5 text-right">Actions</th>
                     </tr>
@@ -1007,33 +1259,42 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
                   <tbody className="divide-y divide-slate-100">
                     {sortedList.map((item) => (
                       <tr key={item.id} className="hover:bg-slate-50/70">
-                        <td className="whitespace-nowrap px-3 py-2.5">
-                          <span className="rounded bg-[#eef8f6] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0B7A75]">
-                            {item.code}
-                          </span>
-                        </td>
                         <td className="px-3 py-2.5">
                           <div className="font-semibold text-slate-900">{item.title}</div>
-                          {item.chapter?.title && <div className="text-[11px] text-slate-500">{item.chapter.title}</div>}
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            <span className="rounded bg-[#eef8f6] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#0B7A75]">
+                              {item.code}
+                            </span>
+                            {item.chapter?.title && <span className="text-[11px] text-slate-500">{item.chapter.title}</span>}
+                          </div>
                         </td>
                         <td className="px-3 py-2.5">
-                          <div className="font-semibold text-slate-800">{item.grade?.name}</div>
-                          <div className="text-[11px] text-slate-500">{item.subject?.name}</div>
+                          <div className="font-semibold text-slate-800">
+                            {item.grade?.name} · {item.subject?.name}{item.subject?.code ? ` (${item.subject.code})` : ''}
+                          </div>
+                          {tab === 'assignments' && (
+                            <div className="mt-0.5 text-[11px] text-slate-500">
+                              {item.school ? `${item.school.name} (${item.school.udiseCode})` : 'All Centres (Statewide)'}
+                            </div>
+                          )}
                         </td>
                         <td className="px-3 py-2.5 text-slate-700">
-                          {tab === 'quizzes'
-                            ? `${item.questions?.length ?? 0} Qs · ${item.durationMins} min`
-                            : `${item.maxMarks} Marks`}
+                          {tab === 'quizzes' ? (
+                            <div className="font-semibold text-slate-800">
+                              {item.questions?.length ?? 0} Qs · {item.durationMins} min · {item._count?.attempts ?? 0} Attempts
+                            </div>
+                          ) : (
+                            <div className="font-semibold text-slate-800">
+                              {formatUiLabel(item.submissionMode || 'BOTH')} · {item.maxMarks} Marks
+                            </div>
+                          )}
+                          <div className="mt-0.5 text-[11px] text-slate-500">
+                            {item.dueDate ? `Due ${new Date(item.dueDate).toLocaleDateString()}` : 'No deadline'}
+                          </div>
                         </td>
-                        <td className="whitespace-nowrap px-3 py-2.5 text-slate-600">
-                          {item.dueDate ? new Date(item.dueDate).toLocaleDateString() : 'No deadline'}
-                        </td>
-                        <td className="px-3 py-2.5 font-semibold text-slate-700">
-                          {tab === 'quizzes' ? item._count?.attempts ?? 0 : item._count?.submissions ?? 0}
-                        </td>
-                        <td className="px-3 py-2.5">
+                        <td className="whitespace-nowrap px-3 py-2.5">
                           <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
-                            {item.status}
+                            {formatUiLabel(item.status)}
                           </span>
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5 text-right">
@@ -1044,7 +1305,7 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
                                 onClick={() => void openSubmissionsModal(item)}
                                 className="rounded-lg border border-[#b9ddd6] bg-[#eef8f6] px-2.5 py-1 text-[11px] font-semibold text-[#0B7A75] hover:bg-[#dff2ee]"
                               >
-                                Submissions
+                                Submissions ({item._count?.submissions ?? 0})
                               </button>
                             )}
                             {canDelete && (
@@ -1089,13 +1350,13 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
       {/* Create Quiz Modal */}
       {quizModalOpen &&
         createPortal(
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-2.5 sm:p-4 backdrop-blur-xs">
             <form
               noValidate
               onSubmit={handleSaveQuiz}
-              className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+              className="flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
             >
-              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+              <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-3.5">
                 <h3 className="text-sm font-bold text-slate-900">Create New Quiz</h3>
                 <button type="button" onClick={() => setQuizModalOpen(false)} className="rounded p-1 text-slate-400 hover:bg-slate-100">
                   <X className="h-4 w-4" />
@@ -1436,7 +1697,7 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
                                 {bq.bank?.title ?? 'Bank'} · {bq.questionType} · {bq.difficulty}
                               </div>
                             </div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <label className="flex items-center gap-1 text-[10px] font-semibold text-slate-600">
                                 Marks:
                                 <input
@@ -1736,15 +1997,15 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
       {/* Create Question Bank Modal */}
       {bankModalOpen &&
         createPortal(
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
-            <form noValidate onSubmit={handleSaveBank} className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl">
-              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-2.5 sm:p-4 backdrop-blur-xs">
+            <form noValidate onSubmit={handleSaveBank} className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-3.5">
                 <h3 className="text-sm font-bold text-slate-900">Create Question Bank</h3>
                 <button type="button" onClick={() => setBankModalOpen(false)} className="rounded p-1 text-slate-400 hover:bg-slate-100">
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <div className="space-y-3 p-5 text-xs">
+              <div className="flex-1 space-y-3 overflow-y-auto p-5 text-xs">
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700">Bank Title *</label>
                   <input
@@ -1827,9 +2088,9 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
       {/* Add / Edit Question Modal */}
       {questionModalOpen &&
         createPortal(
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
-            <form noValidate onSubmit={handleSaveQuestion} className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-2.5 sm:p-4 backdrop-blur-xs">
+            <form noValidate onSubmit={handleSaveQuestion} className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-3.5">
                 <h3 className="text-sm font-bold text-slate-900">
                   {editingQuestionId ? 'Edit Question Bank Item' : 'Add Question to Bank'}
                 </h3>
@@ -1838,86 +2099,43 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
                 </button>
               </div>
               <div className="space-y-3 overflow-y-auto p-5 text-xs">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Question Bank *</label>
-                    <SelectDropdown
-                      size="sm"
-                      value={qnBankId}
-                      placeholder="Select Bank"
-                      options={questionBanks.map((b) => ({
-                        value: b.id,
-                        label: `${b.title}${b.subject ? ` · ${b.subject.name}` : ''}`,
-                      }))}
-                      onChange={(bankId) => {
-                        setQnBankId(bankId)
-                        const selected = questionBanks.find((b) => b.id === bankId)
-                        if (selected?.subjectId) setQnSubjectId(selected.subjectId)
-                        if (selected?.gradeId) setQnGradeId(selected.gradeId)
-                      }}
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Difficulty</label>
-                    <SelectDropdown
-                      size="sm"
-                      value={qnDifficulty}
-                      options={[
-                        { value: 'EASY', label: 'Easy' },
-                        { value: 'MEDIUM', label: 'Medium' },
-                        { value: 'HARD', label: 'Hard' },
-                      ]}
-                      onChange={(v) => setQnDifficulty(v as 'EASY' | 'MEDIUM' | 'HARD')}
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Marks</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={20}
-                      value={qnMarks}
-                      onChange={(e) => setQnMarks(Number(e.target.value) || 1)}
-                      className="h-9 w-full rounded-lg border border-slate-200 px-3"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-                  <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Grade (Optional)</label>
+                    <label className="mb-1 block font-semibold text-slate-700">Grade *</label>
                     <SelectDropdown
                       size="sm"
                       value={qnGradeId}
-                      placeholder="All Grades"
+                      placeholder="Select Grade"
                       options={[{ value: '', label: 'All Grades' }, ...grades.map((g) => ({ value: g.id, label: g.name }))]}
                       onChange={(v) => {
                         setQnGradeId(v)
                         setQnSubjectId('')
                         setQnChapterId('')
                         setQnTopicId('')
+                        setQnErrors((prev) => ({ ...prev, qnSubjectId: '' }))
                       }}
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-semibold text-slate-700">Subject (Optional)</label>
+                    <label className="mb-1 block font-semibold text-slate-700">Subject *</label>
                     <SelectDropdown
                       size="sm"
                       searchable
                       value={qnSubjectId}
-                      placeholder="All Subjects"
-                      options={[
-                        { value: '', label: 'All Subjects' },
-                        ...subjects
-                          .filter((s) => !qnGradeId || s.gradeIds.includes(qnGradeId))
-                          .map((s) => ({ value: s.id, label: `${s.name} (${s.code})` })),
-                      ]}
+                      placeholder="Select Subject"
+                      options={subjects
+                        .filter((s) => !qnGradeId || s.gradeIds.includes(qnGradeId))
+                        .map((s) => ({ value: s.id, label: `${s.name} (${s.code})` }))}
                       onChange={(v) => {
                         setQnSubjectId(v)
                         setQnChapterId('')
                         setQnTopicId('')
+                        setQnErrors((prev) => ({ ...prev, qnSubjectId: '' }))
                       }}
                     />
+                    {qnErrors.qnSubjectId && (
+                      <p className="mt-1 text-[11px] font-medium text-rose-600">{qnErrors.qnSubjectId}</p>
+                    )}
                   </div>
                   <div>
                     <label className="mb-1 block font-semibold text-slate-700">Chapter (Optional)</label>
@@ -1955,22 +2173,74 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
                   </div>
                 </div>
 
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Answer Type</label>
+                    <SelectDropdown
+                      size="sm"
+                      value={qnType}
+                      options={[
+                        { value: 'SINGLE_CHOICE', label: 'Radio Button (Single Choice)' },
+                        { value: 'MULTI_CHOICE', label: 'Multi Selection (Checkboxes)' },
+                        { value: 'TEXT', label: 'Text Box (Short Answer)' },
+                      ]}
+                      onChange={(v) => setQnType(v as 'SINGLE_CHOICE' | 'MULTI_CHOICE' | 'TEXT')}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Difficulty</label>
+                    <SelectDropdown
+                      size="sm"
+                      value={qnDifficulty}
+                      options={[
+                        { value: 'EASY', label: 'Easy' },
+                        { value: 'MEDIUM', label: 'Medium' },
+                        { value: 'HARD', label: 'Hard' },
+                      ]}
+                      onChange={(v) => setQnDifficulty(v as 'EASY' | 'MEDIUM' | 'HARD')}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Marks</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={qnMarks}
+                      onChange={(e) => setQnMarks(Number(e.target.value) || 1)}
+                      className="h-9 w-full rounded-lg border border-slate-200 px-3"
+                    />
+                  </div>
+                </div>
+
                 <div>
-                  <label className="mb-1 block font-semibold text-slate-700">Answer Type</label>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Question Bank <span className="font-normal text-slate-400">(Optional — auto-linked by Subject)</span>
+                  </label>
                   <SelectDropdown
                     size="sm"
-                    value={qnType}
+                    value={qnBankId}
+                    placeholder="Auto-create / link by Subject"
                     options={[
-                      { value: 'SINGLE_CHOICE', label: 'Radio Button (Single Choice)' },
-                      { value: 'MULTI_CHOICE', label: 'Multi Selection (Checkboxes)' },
-                      { value: 'TEXT', label: 'Text Box (Short Answer)' },
+                      { value: '', label: 'Auto-create / link by Subject' },
+                      ...questionBanks
+                        .filter((b) => !qnSubjectId || !b.subjectId || b.subjectId === qnSubjectId)
+                        .map((b) => ({
+                          value: b.id,
+                          label: `${b.title}${b.subject ? ` · ${b.subject.name}` : ''}`,
+                        })),
                     ]}
-                    onChange={(v) => setQnType(v as 'SINGLE_CHOICE' | 'MULTI_CHOICE' | 'TEXT')}
+                    onChange={(bankId) => {
+                      setQnBankId(bankId)
+                      const selected = questionBanks.find((b) => b.id === bankId)
+                      if (selected?.subjectId) setQnSubjectId(selected.subjectId)
+                      if (selected?.gradeId) setQnGradeId(selected.gradeId)
+                    }}
                   />
                 </div>
 
                 <div>
-                  <label className="mb-1 block font-semibold text-slate-700">Question Stem *</label>
+                  <label className="mb-1 block font-semibold text-slate-700">Question Title *</label>
                   <textarea
                     rows={2}
                     value={qnStem}
@@ -2040,13 +2310,33 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
                 )}
 
                 <div>
-                  <label className="mb-1 block font-semibold text-slate-700">Explanation (Optional)</label>
+                  <label className="mb-1 block font-semibold text-slate-700">Hint (Optional)</label>
+                  <input
+                    value={qnHint}
+                    maxLength={400}
+                    onChange={(e) => {
+                      setQnHint(e.target.value)
+                      setQnErrors((prev) => ({ ...prev, qnHint: '' }))
+                    }}
+                    placeholder="Optional clue shown to help students think…"
+                    className={`h-9 w-full rounded-lg border px-3 ${qnErrors.qnHint ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'}`}
+                  />
+                  {qnErrors.qnHint && <p className="mt-1 text-[11px] font-medium text-rose-600">{qnErrors.qnHint}</p>}
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Answer Explanation (Optional)</label>
                   <input
                     value={qnExplanation}
-                    onChange={(e) => setQnExplanation(e.target.value)}
+                    maxLength={400}
+                    onChange={(e) => {
+                      setQnExplanation(e.target.value)
+                      setQnErrors((prev) => ({ ...prev, qnExplanation: '' }))
+                    }}
                     placeholder="Shown to students after attempting"
-                    className="h-9 w-full rounded-lg border border-slate-200 px-3"
+                    className={`h-9 w-full rounded-lg border px-3 ${qnErrors.qnExplanation ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'}`}
                   />
+                  {qnErrors.qnExplanation && <p className="mt-1 text-[11px] font-medium text-rose-600">{qnErrors.qnExplanation}</p>}
                 </div>
               </div>
               <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
@@ -2069,15 +2359,15 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
       {/* Create Assignment Modal */}
       {hwModalOpen &&
         createPortal(
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
-            <form noValidate onSubmit={handleSaveHw} className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl">
-              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-2.5 sm:p-4 backdrop-blur-xs">
+            <form noValidate onSubmit={handleSaveHw} className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-3.5">
                 <h3 className="text-sm font-bold text-slate-900">Create New Homework Assignment</h3>
                 <button type="button" onClick={() => setHwModalOpen(false)} className="rounded p-1 text-slate-400 hover:bg-slate-100">
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <div className="space-y-3 p-5 text-xs">
+              <div className="flex-1 space-y-3 overflow-y-auto p-5 text-xs">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block font-semibold text-slate-700">Course / Grade *</label>
@@ -2168,6 +2458,10 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
                     <input
                       type="date"
                       value={hwDueDate}
+                      onInput={(e) => {
+                        setHwDueDate((e.target as HTMLInputElement).value)
+                        setHwErrors((prev) => ({ ...prev, hwDueDate: '' }))
+                      }}
                       onChange={(e) => {
                         setHwDueDate(e.target.value)
                         setHwErrors((prev) => ({ ...prev, hwDueDate: '' }))
@@ -2178,16 +2472,186 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
                   </div>
                 </div>
 
+                {!isCentreScoped && centres.length > 0 && (
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">Centre (Optional)</label>
+                    <SelectDropdown
+                      size="sm"
+                      searchable
+                      value={hwSchoolId}
+                      placeholder="All Centres (Statewide)"
+                      options={[
+                        { value: '', label: 'All Centres (Statewide)' },
+                        ...centres.map((c) => ({ value: c.id, label: `${c.name} (${c.udiseCode})` })),
+                      ]}
+                      onChange={setHwSchoolId}
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Submission Mode *</label>
+                  <SelectDropdown
+                    size="sm"
+                    value={hwSubmissionMode}
+                    options={[
+                      { value: 'HANDWRITTEN', label: 'Handwritten Upload (PDF, JPG, PNG)' },
+                      { value: 'SYSTEM', label: 'System-Based (Online Questions)' },
+                      { value: 'BOTH', label: 'Both (Student Chooses Handwritten or System-Based)' },
+                    ]}
+                    onChange={(v) => {
+                      setHwSubmissionMode(v as 'HANDWRITTEN' | 'SYSTEM' | 'BOTH')
+                      setHwErrors((prev) => ({ ...prev, hwQuestions: '' }))
+                    }}
+                  />
+                </div>
+
+                {hwSubmissionMode === 'HANDWRITTEN' && (
+                  <div className="rounded-lg border border-[#b9ddd6] bg-[#eef8f6]/70 px-3 py-2 text-[11px] text-[#0B7A75]">
+                    Students will upload a scanned copy or photo of their handwritten assignment (<strong>PDF, JPG, PNG</strong> up to 10 MB).
+                  </div>
+                )}
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">Description</label>
+                  <input
+                    value={hwDescription}
+                    onChange={(e) => {
+                      setHwDescription(e.target.value)
+                      setHwErrors((prev) => ({ ...prev, hwDescription: '' }))
+                    }}
+                    placeholder="Short assignment overview…"
+                    className={`h-9 w-full rounded-lg border px-3 ${hwErrors.hwDescription ? 'border-rose-400' : 'border-slate-200'}`}
+                  />
+                  {hwErrors.hwDescription && <p className="mt-1 text-[11px] font-medium text-rose-600">{hwErrors.hwDescription}</p>}
+                </div>
+
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700">Instructions</label>
                   <textarea
-                    rows={3}
+                    rows={2}
                     value={hwInstructions}
-                    onChange={(e) => setHwInstructions(e.target.value)}
+                    onChange={(e) => {
+                      setHwInstructions(e.target.value)
+                      setHwErrors((prev) => ({ ...prev, hwInstructions: '' }))
+                    }}
                     placeholder="Describe what students need to write or submit…"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2"
+                    className={`w-full rounded-lg border px-3 py-2 ${hwErrors.hwInstructions ? 'border-rose-400' : 'border-slate-200'}`}
                   />
+                  {hwErrors.hwInstructions && <p className="mt-1 text-[11px] font-medium text-rose-600">{hwErrors.hwInstructions}</p>}
                 </div>
+
+                {hwSubmissionMode !== 'HANDWRITTEN' && (
+                  <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-800">
+                        System-Based Questions {hwSubmissionMode === 'BOTH' ? '(Optional)' : '*'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setHwQuestions((prev) => [
+                            ...prev,
+                            {
+                              questionType: 'TEXT',
+                              prompt: '',
+                              options: ['', '', '', ''],
+                              correctIndex: 0,
+                              correctIndices: [0],
+                              expectedAnswer: '',
+                              marks: 2,
+                              explanation: '',
+                            },
+                          ])
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#b9ddd6] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0B7A75]"
+                      >
+                        <Plus className="h-3 w-3" /> Add Question
+                      </button>
+                    </div>
+                    {hwErrors.hwQuestions && <p className="text-[11px] font-medium text-rose-600">{hwErrors.hwQuestions}</p>}
+                    {hwQuestions.map((hq, idx) => (
+                      <div key={idx} className="space-y-2 rounded-lg border border-slate-200 bg-white p-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-bold text-[#0B7A75]">Question {idx + 1}</span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <select
+                              value={hq.questionType}
+                              onChange={(e) =>
+                                setHwQuestions((prev) =>
+                                  prev.map((it, i) =>
+                                    i === idx ? { ...it, questionType: e.target.value as 'SINGLE_CHOICE' | 'MULTI_CHOICE' | 'TEXT' } : it,
+                                  ),
+                                )
+                              }
+                              className="h-7 rounded border border-slate-200 bg-slate-50 px-2 text-[11px] font-semibold"
+                            >
+                              <option value="TEXT">Text Box (Short Answer)</option>
+                              <option value="SINGLE_CHOICE">Radio Button (Single)</option>
+                              <option value="MULTI_CHOICE">Multi Selection (Checkboxes)</option>
+                            </select>
+                            <input
+                              type="number"
+                              min={1}
+                              max={20}
+                              value={hq.marks}
+                              onChange={(e) =>
+                                setHwQuestions((prev) =>
+                                  prev.map((it, i) => (i === idx ? { ...it, marks: Math.max(1, Number(e.target.value) || 1) } : it)),
+                                )
+                              }
+                              className="h-7 w-14 rounded border border-slate-200 px-2 text-[11px]"
+                              title="Marks"
+                            />
+                            {hwQuestions.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => setHwQuestions((prev) => prev.filter((_, i) => i !== idx))}
+                                className="text-rose-500 hover:underline"
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <input
+                          value={hq.prompt}
+                          onChange={(e) => {
+                            setHwQuestions((prev) => prev.map((it, i) => (i === idx ? { ...it, prompt: e.target.value } : it)))
+                            setHwErrors((prev) => ({ ...prev, [`hwQPrompt_${idx}`]: '', hwQuestions: '' }))
+                          }}
+                          placeholder="Enter assignment question prompt…"
+                          className={`h-8 w-full rounded-lg border px-2.5 ${hwErrors[`hwQPrompt_${idx}`] ? 'border-rose-400' : 'border-slate-200'}`}
+                        />
+                        {hwErrors[`hwQPrompt_${idx}`] && <p className="text-[11px] font-medium text-rose-600">{hwErrors[`hwQPrompt_${idx}`]}</p>}
+                        {hq.questionType !== 'TEXT' && (
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {hq.options.map((opt, oIdx) => (
+                              <input
+                                key={oIdx}
+                                value={opt}
+                                onChange={(e) => {
+                                  setHwQuestions((prev) =>
+                                    prev.map((it, i) => {
+                                      if (i !== idx) return it
+                                      const next = [...it.options] as [string, string, string, string]
+                                      next[oIdx] = e.target.value
+                                      return { ...it, options: next }
+                                    }),
+                                  )
+                                  setHwErrors((prev) => ({ ...prev, [`hwQOpts_${idx}`]: '' }))
+                                }}
+                                placeholder={`Option ${oIdx + 1}`}
+                                className="h-7 rounded border border-slate-200 px-2 text-[11px]"
+                              />
+                            ))}
+                            {hwErrors[`hwQOpts_${idx}`] && <p className="col-span-2 text-[11px] font-medium text-rose-600">{hwErrors[`hwQOpts_${idx}`]}</p>}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
                 <button type="button" onClick={() => setHwModalOpen(false)} className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600">
@@ -2209,75 +2673,230 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
       {/* Evaluate Submissions Modal */}
       {evalTarget &&
         createPortal(
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
-            <div className="flex max-h-[82vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Submissions — {evalTarget.title}</h3>
-                  <p className="text-[11px] text-slate-500">Max Marks: {evalTarget.maxMarks}</p>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-2.5 sm:p-4 backdrop-blur-xs">
+            <div className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-3.5">
+                <div className="min-w-0 pr-3">
+                  <h3 className="truncate text-sm font-bold text-slate-900">Submissions — {evalTarget.title}</h3>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    {evalTarget.grade?.name} · {evalTarget.subject?.name} · Max Marks: {evalTarget.maxMarks}
+                  </p>
                 </div>
                 <button type="button" onClick={() => setEvalTarget(null)} className="rounded p-1 text-slate-400 hover:bg-slate-100">
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <div className="space-y-3 overflow-y-auto p-5 text-xs">
+              <div className="space-y-3.5 overflow-y-auto bg-slate-50/50 p-4 sm:p-5 text-xs">
                 {submissions.length === 0 ? (
                   <EmptyState title="No Submissions Yet" description="Student submissions will appear here." />
                 ) : (
                   submissions.map((sub) => (
-                    <div key={sub.id} className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="font-bold text-slate-900">{sub.studentName}</span>
-                          {sub.studentEmail && <span className="ml-2 text-slate-500">{sub.studentEmail}</span>}
+                    <div key={sub.id} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[13px] font-bold text-slate-900">{sub.studentName}</span>
+                            <span className="rounded bg-[#eef8f6] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#0B7A75]">
+                              {sub.studentUsid}
+                            </span>
+                          </div>
+                          <div className="mt-1 text-[11px] text-slate-500">
+                            {sub.studentClass} · {sub.subjectName} · {sub.studentCentre}
+                          </div>
                         </div>
-                        <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#0B7A75] ring-1 ring-slate-200">
-                          {sub.status}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                            {formatUiLabel(sub.submissionMode || 'HANDWRITTEN')}
+                          </span>
+                          <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+                            {formatUiLabel(sub.status)}
+                          </span>
+                        </div>
                       </div>
-                      <p className="rounded-lg border border-slate-200 bg-white p-2.5 text-slate-700">{sub.responseText}</p>
-                      {sub.attachmentName && (
-                        <div className="text-[11px] font-medium text-slate-600">Attachment: {sub.attachmentName}</div>
+
+                      <div className="text-[11px] text-slate-500">
+                        Submitted: {new Date(sub.submittedAt).toLocaleString()}
+                        {sub.evaluatedAt && ` · Evaluated: ${new Date(sub.evaluatedAt).toLocaleString()}`}
+                      </div>
+
+                      {sub.responseText && (
+                        <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 text-slate-700">
+                          <div className="mb-1 text-[10px] font-bold tracking-wider text-slate-500 uppercase">Student Notes</div>
+                          <p>{sub.responseText}</p>
+                        </div>
                       )}
-                      {canEdit && (
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                          <input
-                            type="number"
-                            min={0}
-                            max={evalTarget.maxMarks}
-                            value={evalMarks[sub.id] ?? 0}
-                            onChange={(e) => setEvalMarks((p) => ({ ...p, [sub.id]: Number(e.target.value) || 0 }))}
-                            className="h-8 w-20 rounded-lg border border-slate-200 bg-white px-2"
-                          />
-                          <input
-                            value={evalFeedback[sub.id] ?? ''}
-                            onChange={(e) => setEvalFeedback((p) => ({ ...p, [sub.id]: e.target.value }))}
-                            placeholder="Teacher feedback…"
-                            className="h-8 flex-1 rounded-lg border border-slate-200 bg-white px-2.5"
-                          />
+
+                      {Array.isArray(sub.answers) && evalHomeworkDetail?.questions?.length > 0 && (
+                        <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+                          <div className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">System-Based Answers</div>
+                          {evalHomeworkDetail.questions.map((hq: any, qIdx: number) => {
+                            const ans = sub.answers[qIdx]
+                            const displayAns = Array.isArray(ans)
+                              ? ans.map((i: number) => hq.options?.[i] ?? i).join(', ')
+                              : typeof ans === 'number'
+                                ? (hq.options?.[ans] ?? '—')
+                                : (ans || '—')
+                            return (
+                              <div key={hq.id} className="rounded-lg border border-slate-200/80 bg-white p-2.5">
+                                <div className="text-[11px] font-semibold text-slate-800">
+                                  Q{qIdx + 1}. {hq.prompt}
+                                </div>
+                                <div className="mt-1 text-[11px] text-slate-600">
+                                  <span className="font-semibold text-[#0B7A75]">Answer: </span>
+                                  {displayAns}
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+
+                      {sub.attachmentName && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#b9ddd6] bg-[#f7fbfa] px-3 py-2.5">
+                          <span className="text-[11px] font-semibold text-slate-700">
+                            File: {sub.attachmentName}
+                            {sub.attachmentSize ? ` (${(sub.attachmentSize / 1024 / 1024).toFixed(2)} MB)` : ''}
+                          </span>
                           <button
                             type="button"
-                            disabled={evaluatingId === sub.id}
-                            onClick={async () => {
-                              setEvaluatingId(sub.id)
-                              try {
-                                await evaluateSubmissionApi(sub.id, {
-                                  marksAwarded: evalMarks[sub.id] ?? 0,
-                                  feedback: evalFeedback[sub.id] || undefined,
-                                  status: 'EVALUATED',
-                                })
-                                notify('Submission evaluated')
-                                await openSubmissionsModal(evalTarget)
-                              } catch (err) {
-                                notify(err instanceof Error ? err.message : 'Evaluation failed')
-                              } finally {
-                                setEvaluatingId(null)
-                              }
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#0B7A75] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#096460]"
+                            onClick={() => setCheckerSub(sub)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B7A75] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#096460]"
                           >
-                            <CheckCircle2 className="h-3.5 w-3.5" /> Grade
+                            <PenTool className="h-3.5 w-3.5" />
+                            {canEdit ? 'Check / Annotate' : 'View Copy'}
                           </button>
+                        </div>
+                      )}
+
+                      {canEdit && sub.status !== 'DRAFT' && (() => {
+                        const fbCfg: RegistrationFieldConfig = hwFieldCfg.evalFeedback ?? {
+                          key: 'evalFeedback',
+                          step: 3,
+                          label: 'Teacher Feedback',
+                          kind: 'text',
+                          visible: true,
+                          required: true,
+                          minLength: 5,
+                          maxLength: 500,
+                          errorMessage: 'Teacher feedback must be between 5 and 500 characters.',
+                        }
+                        const fbMax = fbCfg.maxLength || 500
+                        const fbVal = evalFeedback[sub.id] ?? ''
+                        const subErr = evalErrors[sub.id] ?? {}
+                        return (
+                          <div className="grid grid-cols-1 gap-2.5 rounded-lg border border-slate-200 bg-slate-50/80 p-3 sm:grid-cols-12 sm:items-start">
+                            <div className="sm:col-span-3">
+                              <label className="mb-1 block text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                                Marks (0–{evalTarget.maxMarks}) <span className="text-rose-500">*</span>
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={evalTarget.maxMarks}
+                                value={evalMarks[sub.id] ?? 0}
+                                onChange={(e) => {
+                                  setEvalMarks((p) => ({ ...p, [sub.id]: Number(e.target.value) }))
+                                  setEvalErrors((p) => ({ ...p, [sub.id]: { ...p[sub.id], marks: '' } }))
+                                }}
+                                className={`h-9 w-full rounded-lg border bg-white px-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-[#0B7A75] ${subErr.marks ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'}`}
+                              />
+                              {subErr.marks && <p className="mt-1 text-[11px] font-medium text-rose-600">{subErr.marks}</p>}
+                            </div>
+                            <div className="sm:col-span-3">
+                              <label className="mb-1 block text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                                Status <span className="text-rose-500">*</span>
+                              </label>
+                              <select
+                                value={evalStatusMap[sub.id] ?? 'EVALUATED'}
+                                onChange={(e) => {
+                                  setEvalStatusMap((p) => ({ ...p, [sub.id]: e.target.value as 'EVALUATED' | 'REVISION_NEEDED' }))
+                                  setEvalErrors((p) => ({ ...p, [sub.id]: { ...p[sub.id], status: '' } }))
+                                }}
+                                className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-800 outline-none focus:border-[#0B7A75]"
+                              >
+                                <option value="EVALUATED">Evaluated</option>
+                                <option value="REVISION_NEEDED">Revision Needed</option>
+                              </select>
+                            </div>
+                            <div className="sm:col-span-4">
+                              <div className="mb-1 flex items-center justify-between">
+                                <label className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                                  {fbCfg.label || 'Teacher Feedback'}
+                                  {fbCfg.required && <span className="ml-0.5 text-rose-500">*</span>}
+                                </label>
+                                <span className="text-[10px] text-slate-400">
+                                  {fbVal.length}/{fbMax}
+                                </span>
+                              </div>
+                              <input
+                                maxLength={fbMax}
+                                value={fbVal}
+                                onChange={(e) => {
+                                  setEvalFeedback((p) => ({ ...p, [sub.id]: e.target.value }))
+                                  setEvalErrors((p) => ({ ...p, [sub.id]: { ...p[sub.id], feedback: '' } }))
+                                }}
+                                placeholder="Enter feedback for student…"
+                                className={`h-9 w-full rounded-lg border bg-white px-2.5 text-xs text-slate-800 outline-none focus:border-[#0B7A75] ${subErr.feedback ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'}`}
+                              />
+                              {subErr.feedback && <p className="mt-1 text-[11px] font-medium text-rose-600">{subErr.feedback}</p>}
+                            </div>
+                            <div className="sm:col-span-2 sm:pt-5">
+                              <button
+                                type="button"
+                                disabled={evaluatingId === sub.id}
+                                onClick={async () => {
+                                  const marksVal = evalMarks[sub.id] ?? 0
+                                  const errs: { marks?: string; status?: string; feedback?: string } = {}
+                                  if (Number.isNaN(marksVal) || marksVal < 0 || marksVal > evalTarget.maxMarks) {
+                                    errs.marks = hwFieldCfg.evalMarks?.errorMessage || `Marks must be between 0 and ${evalTarget.maxMarks}.`
+                                  }
+                                  if (fbCfg.visible !== false) {
+                                    const fbErr = validateConfiguredText(fbVal, fbCfg)
+                                    if (fbErr) errs.feedback = fbErr
+                                  }
+                                  if (errs.marks || errs.feedback) {
+                                    setEvalErrors((p) => ({ ...p, [sub.id]: errs }))
+                                    return
+                                  }
+                                  setEvaluatingId(sub.id)
+                                  try {
+                                    await evaluateSubmissionApi(sub.id, {
+                                      marksAwarded: marksVal,
+                                      feedback: fbVal.trim() || undefined,
+                                      status: evalStatusMap[sub.id] ?? 'EVALUATED',
+                                    })
+                                    notify('Evaluation saved')
+                                    await openSubmissionsModal(evalTarget)
+                                  } catch (err) {
+                                    notify(err instanceof Error ? err.message : 'Evaluation failed')
+                                  } finally {
+                                    setEvaluatingId(null)
+                                  }
+                                }}
+                                className="inline-flex h-9 w-full items-center justify-center gap-1 rounded-lg bg-[#0B7A75] px-3 text-[11px] font-semibold text-white hover:bg-[#096460] disabled:opacity-60"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" /> Save
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })()}
+
+                      {Array.isArray(sub.history) && sub.history.length > 0 && (
+                        <div className="border-t border-slate-100 pt-2.5">
+                          <div className="mb-1 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                            Submission &amp; Evaluation History
+                          </div>
+                          <div className="space-y-1">
+                            {sub.history.map((h: any) => (
+                              <div key={h.id} className="text-[11px] text-slate-600">
+                                • {new Date(h.createdAt).toLocaleString()} — <span className="font-semibold">{formatUiLabel(h.action)}</span>
+                                {h.note
+                                  ? ` (${String(h.note).replace(/\(EVALUATED\)/g, '(Evaluated)').replace(/\(REVISION_NEEDED\)/g, '(Revision Needed)')})`
+                                  : ''}
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       )}
                     </div>
@@ -2288,6 +2907,40 @@ export function QuizzesAssignmentsPage({ initialTab }: { initialTab?: 'quizzes' 
           </div>,
           document.body,
         )}
+
+      {checkerSub && evalTarget && (
+        <HandwrittenCheckerModal
+          open={Boolean(checkerSub)}
+          mode={canEdit ? 'evaluate' : 'readonly'}
+          submissionId={checkerSub.id}
+          fileName={checkerSub.attachmentName || 'submission'}
+          fileMime={checkerSub.attachmentMime}
+          studentName={checkerSub.studentName}
+          studentUsid={checkerSub.studentUsid}
+          assignmentTitle={evalTarget.title}
+          maxMarks={evalTarget.maxMarks}
+          initialAnnotations={checkerSub.annotations as AnnotationsMap | null}
+          initialMarks={evalMarks[checkerSub.id] ?? checkerSub.marksAwarded ?? 0}
+          initialStatus={evalStatusMap[checkerSub.id] ?? (checkerSub.status === 'REVISION_NEEDED' ? 'REVISION_NEEDED' : 'EVALUATED')}
+          initialFeedback={evalFeedback[checkerSub.id] ?? checkerSub.feedback ?? ''}
+          marksCfg={hwFieldCfg.evalMarks}
+          feedbackCfg={hwFieldCfg.evalFeedback}
+          readOnlyMarks={checkerSub.marksAwarded}
+          readOnlyStatus={checkerSub.status}
+          readOnlyFeedback={checkerSub.feedback}
+          onSaveEvaluation={async (payload) => {
+            await evaluateSubmissionApi(checkerSub.id, {
+              marksAwarded: payload.marksAwarded,
+              status: payload.status,
+              feedback: payload.feedback,
+              annotations: payload.annotations,
+            })
+            notify('Checked copy and grade saved')
+            await openSubmissionsModal(evalTarget)
+          }}
+          onClose={() => setCheckerSub(null)}
+        />
+      )}
 
       <ModuleLogDrawer open={logsOpen} onClose={() => setLogsOpen(false)} />
     </div>

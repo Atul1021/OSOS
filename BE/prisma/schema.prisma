@@ -1486,6 +1486,7 @@ model QuestionVersion {
   marks          Int      @default(1)
   correctIndices Json?    // number[] for MULTI_CHOICE
   expectedAnswer String?  // string for TEXT
+  hint           String?
   explanation    String?
   createdAt      DateTime @default(now())
 
@@ -2869,31 +2870,54 @@ model StudentQuizAttempt {
 }
 
 model StudentHomework {
-  id           String   @id @default(cuid())
-  code         String   @unique
-  title        String
-  instructions String?
-  gradeId      String
-  subjectId    String
-  chapterId    String?
-  schoolId     String?
-  maxMarks     Int      @default(10)
-  dueDate      DateTime?
-  status       String   @default("PUBLISHED") // DRAFT, PUBLISHED, ARCHIVED
-  createdBy    String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id             String    @id @default(cuid())
+  code           String    @unique
+  title          String
+  description    String?
+  instructions   String?
+  submissionMode String    @default("BOTH") // HANDWRITTEN, SYSTEM, BOTH
+  gradeId        String
+  subjectId      String
+  chapterId      String?
+  schoolId       String?
+  maxMarks       Int       @default(10)
+  dueDate        DateTime?
+  status         String    @default("PUBLISHED") // DRAFT, PUBLISHED, ARCHIVED
+  createdBy      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   grade       Grade                       @relation(fields: [gradeId], references: [id], onDelete: Restrict)
   subject     Subject                     @relation(fields: [subjectId], references: [id], onDelete: Restrict)
   chapter     SyllabusChapter?            @relation(fields: [chapterId], references: [id], onDelete: SetNull)
   school      School?                     @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  questions   StudentHomeworkQuestion[]
   submissions StudentHomeworkSubmission[]
+  history     StudentHomeworkHistory[]
   updatedBy   String?
-
 
   @@index([gradeId, subjectId, status])
   @@index([schoolId])
+}
+
+model StudentHomeworkQuestion {
+  id             String   @id @default(cuid())
+  homeworkId     String
+  questionType   String   @default("TEXT") // SINGLE_CHOICE, MULTI_CHOICE, TEXT
+  displayOrder   Int      @default(1)
+  prompt         String
+  options        Json     // string[]
+  correctIndex   Int      @default(0)
+  correctIndices Json?    // number[]
+  expectedAnswer String?
+  marks          Int      @default(1)
+  createdBy      String?
+  updatedBy      String?
+  createdAt      DateTime @default(now())
+
+  homework StudentHomework @relation(fields: [homeworkId], references: [id], onDelete: Cascade)
+
+  @@index([homeworkId, displayOrder])
 }
 
 model StudentHomeworkSubmission {
@@ -2901,23 +2925,52 @@ model StudentHomeworkSubmission {
   homeworkId     String
   userId         String
   studentId      String?
-  responseText   String
+  submissionMode String    @default("HANDWRITTEN") // HANDWRITTEN, SYSTEM
+  responseText   String    @default("")
+  answers        Json?     // Array<number | number[] | string>
   attachmentUrl  String?
+  attachmentPath String?
   attachmentName String?
-  status         String    @default("SUBMITTED") // SUBMITTED, EVALUATED, REVISION_NEEDED
+  attachmentMime String?
+  attachmentSize Int?
+  status         String    @default("SUBMITTED") // DRAFT, SUBMITTED, EVALUATED, REVISION_NEEDED
   marksAwarded   Int?
   feedback       String?
+  annotations    Json?     // Per-page drawing/checking annotations: Record<string, AnnotationItem[]>
   evaluatedBy    String?
   evaluatedAt    DateTime?
+  draftSavedAt   DateTime?
   submittedAt    DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  homework StudentHomework @relation(fields: [homeworkId], references: [id], onDelete: Cascade)
-  createdBy   String?
-  updatedBy   String?
-  createdAt   DateTime @default(now())
-
+  homework  StudentHomework          @relation(fields: [homeworkId], references: [id], onDelete: Cascade)
+  history   StudentHomeworkHistory[]
+  createdBy String?
+  updatedBy String?
+  createdAt DateTime                 @default(now())
 
   @@unique([homeworkId, userId])
   @@index([userId, status])
+}
+
+model StudentHomeworkHistory {
+  id           String   @id @default(cuid())
+  homeworkId   String
+  submissionId String?
+  userId       String
+  studentId    String?
+  action       String   // DRAFT_SAVED, SUBMITTED, EVALUATED, REVISION_NEEDED
+  status       String
+  marksAwarded Int?
+  feedback     String?
+  actorUserId  String?
+  actorRole    String?
+  note         String?
+  createdAt    DateTime @default(now())
+
+  homework   StudentHomework            @relation(fields: [homeworkId], references: [id], onDelete: Cascade)
+  submission StudentHomeworkSubmission? @relation(fields: [submissionId], references: [id], onDelete: SetNull)
+
+  @@index([homeworkId, userId, createdAt])
+  @@index([submissionId, createdAt])
 }
