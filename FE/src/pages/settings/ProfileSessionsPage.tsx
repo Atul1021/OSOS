@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { KeyRound, Laptop, ShieldCheck, Trash2, User } from 'lucide-react'
+import { History, KeyRound, Laptop, ShieldCheck, Trash2, User } from 'lucide-react'
+import { Pagination } from '../../components/ui/Pagination'
 import { UiCard } from '../../components/ui/primitives'
 import { LANGUAGES, LANGUAGE_LABELS, t } from '../../i18n/translations'
 import {
   changePasswordAuth,
+  fetchLoginHistoryApi,
   fetchSessionsApi,
   revokeSessionApi,
   updateProfileApi,
   type ActiveSessionItem,
+  type LoginHistoryItem,
 } from '../../services/authClient'
 import { useAppStore } from '../../store/useAppStore'
 import type { LanguageCode } from '../../types/gov'
@@ -27,6 +30,10 @@ export function ProfileSessionsPage() {
 
   const [sessions, setSessions] = useState<ActiveSessionItem[]>([])
   const [loadingSessions, setLoadingSessions] = useState(false)
+  const [history, setHistory] = useState<LoginHistoryItem[]>([])
+  const [historyTotal, setHistoryTotal] = useState(0)
+  const [historyPage, setHistoryPage] = useState(1)
+  const [loadingHistory, setLoadingHistory] = useState(false)
 
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -45,9 +52,27 @@ export function ProfileSessionsPage() {
     }
   }, [authUser])
 
+  const loadHistory = useCallback(async () => {
+    if (!authUser) return
+    setLoadingHistory(true)
+    try {
+      const res = await fetchLoginHistoryApi(historyPage, 5)
+      setHistory(res.items)
+      setHistoryTotal(res.total)
+    } catch {
+      // ignore if offline
+    } finally {
+      setLoadingHistory(false)
+    }
+  }, [authUser, historyPage])
+
   useEffect(() => {
     void loadSessions()
   }, [loadSessions])
+
+  useEffect(() => {
+    void loadHistory()
+  }, [loadHistory])
 
   const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault()
@@ -187,9 +212,11 @@ export function ProfileSessionsPage() {
               {sessions.map((s) => (
                 <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3">
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-semibold text-slate-900">{s.userAgent}</div>
+                    <div className="truncate text-xs font-semibold text-slate-900">
+                      {s.browserName && s.osName ? `${s.browserName} · ${s.osName} (${s.deviceType ?? 'Desktop'})` : s.userAgent}
+                    </div>
                     <div className="text-[11px] text-slate-500">
-                      {s.ipAddress} · {new Date(s.createdAt).toLocaleString()}
+                      {s.ipAddress} · Last active {new Date(s.lastActivityAt ?? s.createdAt).toLocaleString()}
                     </div>
                   </div>
                   {s.isCurrent ? (
@@ -211,6 +238,67 @@ export function ProfileSessionsPage() {
             </div>
           )}
         </UiCard>
+
+        {authUser && (
+          <UiCard>
+            <div className="mb-3 flex items-center gap-2">
+              <History className="h-4 w-4 text-[#006d71]" />
+              <h3 className="text-base font-bold text-slate-900">Login History</h3>
+            </div>
+            {loadingHistory ? (
+              <div className="py-4 text-center text-xs text-slate-500">Loading login history...</div>
+            ) : history.length === 0 ? (
+              <div className="py-4 text-center text-xs text-slate-500">No login history recorded yet.</div>
+            ) : (
+              <div className="overflow-hidden rounded-lg border border-slate-200">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 bg-slate-50/70 text-slate-600">
+                      <tr>
+                        <th className="px-3 py-2 font-semibold">Status</th>
+                        <th className="px-3 py-2 font-semibold">Device</th>
+                        <th className="px-3 py-2 font-semibold">IP</th>
+                        <th className="px-3 py-2 font-semibold">Logged In</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {history.map((h) => (
+                        <tr key={h.id}>
+                          <td className="px-3 py-2">
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                h.loginStatus === 'SUCCESS'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : h.loginStatus === 'FAILED' || h.loginStatus === 'LOCKED'
+                                    ? 'bg-rose-100 text-rose-700'
+                                    : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {h.loginStatus}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-slate-800">
+                            {h.browserName ?? 'Browser'} · {h.osName ?? 'OS'} ({h.deviceType ?? 'Desktop'})
+                          </td>
+                          <td className="px-3 py-2 font-mono text-[11px] text-slate-600">{h.ipAddress ?? '—'}</td>
+                          <td className="px-3 py-2 whitespace-nowrap text-slate-500">
+                            {new Date(h.loggedInAt).toLocaleString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <Pagination
+                  page={historyPage}
+                  pageSize={5}
+                  total={historyTotal}
+                  onPageChange={setHistoryPage}
+                />
+              </div>
+            )}
+          </UiCard>
+        )}
 
         {authUser && (
           <UiCard>

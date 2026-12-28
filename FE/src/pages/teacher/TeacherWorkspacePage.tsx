@@ -2,6 +2,7 @@ import { useUiCopy } from '../../i18n/useUiCopy'
 import { useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { ArrowLeft, CheckCircle2, Eye, Plus, RefreshCw, Sparkles } from 'lucide-react'
+import { QuizzesAssignmentsPage } from '../gov/QuizzesAssignmentsPage'
 import { useAppStore } from '../../store/useAppStore'
 
 const DONUT_DATA = [
@@ -504,59 +505,7 @@ export function TeacherStudentsView() {
 }
 
 export function TeacherHomeworkView() {
-  const { ui, displayCopy } = useUiCopy()
-  const notify = useAppStore((s) => s.notify)
-  const [items, setItems] = useState([
-    { title: "Draw & label Earth's Day/Night diagram", cls: 'Grade 5 · Sec A', due: 'Tomorrow', submitted: '3/5' },
-    { title: '1-minute FLN Oral Reading Practice', cls: 'Grade 5 · Sec A', due: 'Fri, Dec 4', submitted: '4/5' },
-  ])
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5eeec] bg-white p-4 shadow-xs">
-        <div>
-          <span className="text-[10px] font-bold tracking-wider text-[#087ea4] uppercase">{ui('ui.teacher-homework')}</span>
-          <h1 className="font-[Manrope] text-lg font-extrabold text-[#173f4a]">{ui('ui.homework-submissions')}</h1>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            setItems((prev) => [
-              { title: 'Moon Phases Observation Log', cls: 'Grade 5 · Sec A', due: 'Next Mon', submitted: '0/5' },
-              ...prev,
-            ])
-            notify(ui('ui.created-assigned-new-homework-to-grade-5-sec-a'))
-          }}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#087ea4] px-3.5 py-2 text-xs font-semibold text-white"
-        >
-          <Plus size={14} /> {' '}{ui('ui.create-homework')}
-        </button>
-      </div>
-
-      <div className="space-y-2.5">
-        {items.map((hw) => (
-          <div key={hw.title} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5eeec] bg-white p-4 shadow-xs">
-            <div>
-              <h3 className="font-[Manrope] text-sm font-extrabold text-[#173f4a]">{displayCopy(hw.title)}</h3>
-              <p className="text-xs text-[#6f8689]">{displayCopy(hw.cls)} {' '}{ui('ui.due')}{' '} {displayCopy(hw.due)}</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="rounded-full bg-[#eaf7f2] px-3 py-1 text-xs font-bold text-[#087ea4]">
-                {displayCopy(hw.submitted)} {' '}{ui('ui.submitted')}
-              </span>
-              <button
-                type="button"
-                onClick={() => notify(ui('ui.opened-submissions-for-value1', { value1: hw.title }))}
-                className="rounded-lg border border-[#dce8e5] px-3 py-1.5 text-xs font-semibold text-[#173f4a]"
-              >
-                {ui('ui.review')}
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
+  return <QuizzesAssignmentsPage initialTab="assignments" />
 }
 
 export function TeacherAiAssistantView() {

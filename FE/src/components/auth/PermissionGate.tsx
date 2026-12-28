@@ -4,6 +4,7 @@ import { useAppStore } from '../../store/useAppStore'
 export const SIDEBAR_PERMISSION_MAP: Record<string, string> = {
   'User Management': 'users:view',
   'Role Management': 'roles:view',
+  'Role Hierarchy': 'roles:view',
   'Master Management': 'masters:view',
   'Registration Management': 'registration:view',
   'SMS Management': 'sms:view',
@@ -22,6 +23,7 @@ export const SIDEBAR_PERMISSION_MAP: Record<string, string> = {
   'Grievance Management': 'grievances:view',
   'Field Monitoring': 'monitoring:view',
   'Circular Management': 'circulars:view',
+  'Notifications & Broadcasts': 'communications:view',
   'Device Management': 'devices:view',
   'Bulk Import': 'import:view',
   'Bulk Data Import': 'import:view',
@@ -29,6 +31,8 @@ export const SIDEBAR_PERMISSION_MAP: Record<string, string> = {
   'Curriculum & Content': 'content:view',
   'Content Library': 'content:view',
   'Quizzes & Assignments': 'enrolment:view',
+  'Manage Quizzes': 'enrolment:view',
+  'Manage Assignments': 'enrolment:view',
   Programmes: 'programmes:view',
   'Teacher Training': 'training:view',
   Assessments: 'assessments:view',
@@ -44,13 +48,16 @@ export const SIDEBAR_PERMISSION_MAP: Record<string, string> = {
   'Study Materials': 'student:materials',
   'Quizzes & Homework': 'assessments:view',
   Quizzes: 'assessments:view',
-  Homework: 'attendance:view',
+  Homework: 'assessments:view',
   Attendance: 'attendance:view',
 }
 
 export const ROUTE_PERMISSION_MAP: Record<string, string> = {
   'user-management': 'users:view',
   'role-management': 'roles:view',
+  'role-hierarchy': 'roles:view',
+  'notifications-broadcasts': 'communications:view',
+  'communication-management': 'communications:view',
   'audit-trails': 'audit:view',
   'mis-reports': 'reports:view',
   'school-registry': 'schools:view',
@@ -62,6 +69,8 @@ export const ROUTE_PERMISSION_MAP: Record<string, string> = {
   'syllabus-hierarchy': 'syllabus:view',
   'content-library': 'content:view',
   'quizzes-assignments': 'enrolment:view',
+  'manage-quizzes': 'enrolment:view',
+  'manage-assignments': 'enrolment:view',
   'centre-approvals': 'schools:view',
 }
 

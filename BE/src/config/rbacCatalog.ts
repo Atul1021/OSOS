@@ -76,6 +76,12 @@ export const RFP_PERMISSIONS: PermissionDefinition[] = [
   { module: 'vsk', screen: 'vsk-sync', action: 'MANAGE', code: 'vsk:manage', description: 'Trigger & monitor Vidya Samiksha Kendra sync' },
   { module: 'audit', screen: 'audit-trails', action: 'VIEW', code: 'audit:view', description: 'View immutable system activity & audit logs' },
   { module: 'audit', screen: 'audit-trails', action: 'EXPORT', code: 'audit:export', description: 'Export audit trail logs' },
+
+  // Notifications & Broadcasts
+  { module: 'communications', screen: 'notifications-broadcasts', action: 'VIEW', code: 'communications:view', description: 'View notifications & broadcasts' },
+  { module: 'communications', screen: 'notifications-broadcasts', action: 'CREATE', code: 'communications:create', description: 'Create & send role-based broadcasts' },
+  { module: 'communications', screen: 'notifications-broadcasts', action: 'EDIT', code: 'communications:edit', description: 'Edit notification & broadcast settings' },
+  { module: 'communications', screen: 'notifications-broadcasts', action: 'DELETE', code: 'communications:delete', description: 'Delete or archive broadcasts' },
 ]
 
 /**

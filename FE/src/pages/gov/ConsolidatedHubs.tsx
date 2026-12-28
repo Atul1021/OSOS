@@ -1,4 +1,5 @@
 import {
+  Bell,
   BookOpen,
   Building2,
   ClipboardCheck,
@@ -20,6 +21,8 @@ import { RoleManagementPage } from './RoleManagementPage'
 import { SchoolRegistryPage } from './SchoolRegistryPage'
 import { StudentEnrolmentPage } from './StudentEnrolmentPage'
 import { UserManagementPage } from './UserManagementPage'
+import { CommunicationAccessConfigPage } from './CommunicationAccessConfigPage'
+import { CommunicationManagementPage } from './CommunicationManagementPage'
 
 export function AccessManagementHub() {
   return (
@@ -29,6 +32,7 @@ export function AccessManagementHub() {
       tabs={[
         { key: 'users', label: 'User Management', icon: Users, content: <UserManagementPage /> },
         { key: 'roles', label: 'Role Management', icon: ShieldCheck, content: <RoleManagementPage /> },
+        { key: 'role-hierarchy', label: 'Role Hierarchy', icon: ShieldCheck, content: <CommunicationAccessConfigPage /> },
         { key: 'security', label: 'Security & DPDP', icon: ClipboardCheck, content: <OperationsPage initialSection="audit" /> },
       ]}
     />
@@ -72,6 +76,7 @@ export function OperationsSupportHub() {
         { key: 'grievances', label: 'Grievances', icon: ShieldCheck, content: <OperationsPage initialSection="grievances" /> },
         { key: 'monitoring', label: 'Field Monitoring', icon: Radio, content: <OperationsPage initialSection="monitoring" /> },
         { key: 'circulars', label: 'Circulars', icon: BookOpen, content: <OperationsPage initialSection="circulars" /> },
+        { key: 'notifications-broadcasts', label: 'Notifications & Broadcasts', icon: Bell, content: <CommunicationManagementPage /> },
         { key: 'devices', label: 'Devices & Readiness', icon: Wrench, content: <OperationsPage initialSection="devices" /> },
       ]}
     />

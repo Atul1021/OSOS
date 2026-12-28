@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react'
-import { Building2, ChevronDown, ChevronRight, FileUp, GraduationCap, Layers3, Plus, RotateCcw, Save, Trash2, Users } from 'lucide-react'
+import { Building2, ChevronDown, ChevronRight, ClipboardCheck, Database, FileText, FileUp, GraduationCap, Layers3, Plus, RotateCcw, Save, Trash2, Users } from 'lucide-react'
 import { UiCard } from '../../components/ui/primitives'
 import { t } from '../../i18n/translations'
 import {
@@ -71,6 +71,33 @@ const FORM_META: Record<
       2: 'Section 2 · Learning Outcome (LO) Form',
     },
   },
+  QUIZ: {
+    label: 'Create Quiz Form',
+    title: 'Create Quiz Form & Validation Rules',
+    subtitle: 'Configure field visibility, required rules, min/max limits, and validation messages for Quiz creation.',
+    steps: {
+      1: 'Section 1 · Quiz Details & Settings',
+    },
+  },
+  QUESTION_BANK: {
+    label: 'Question Bank Forms',
+    title: 'Question Bank & Question Item Validation Rules',
+    subtitle: 'Configure visibility, required rules, length limits, and error messages for Question Banks and Questions.',
+    steps: {
+      1: 'Section 1 · Question Bank Form',
+      2: 'Section 2 · Question Item Form',
+    },
+  },
+  ASSIGNMENT: {
+    label: 'Assignment Forms & Rules',
+    title: 'Homework Assignment, Submission & Evaluation Rules',
+    subtitle: 'Configure field visibility, mandatory rules, min/max limits, and validation messages across Assignment creation, Student submission, and Evaluation.',
+    steps: {
+      1: 'Section 1 · Create Assignment Details',
+      2: 'Section 2 · Student Assignment Submission',
+      3: 'Section 3 · Teacher / Centre Evaluation',
+    },
+  },
 }
 
 const FORM_TABS: Array<{ key: RegistrationFormType; icon: typeof GraduationCap }> = [
@@ -79,6 +106,9 @@ const FORM_TABS: Array<{ key: RegistrationFormType; icon: typeof GraduationCap }
   { key: 'USER', icon: Users },
   { key: 'CONTENT', icon: FileUp },
   { key: 'SYLLABUS', icon: Layers3 },
+  { key: 'QUIZ', icon: ClipboardCheck },
+  { key: 'QUESTION_BANK', icon: Database },
+  { key: 'ASSIGNMENT', icon: FileText },
 ]
 
 export function RegistrationSettingsPanel() {
