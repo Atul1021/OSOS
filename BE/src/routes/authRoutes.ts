@@ -11,6 +11,7 @@ import { signAccessToken } from '../lib/jwt.js'
 import { putObject } from '../lib/objectStorage.js'
 import { decryptPii, decryptPiiWithAudit, encryptPii, hashPii, maskPii } from '../lib/piiCrypto.js'
 import { prisma } from '../lib/prisma.js'
+import { extractClientSessionMeta } from '../lib/sessionMeta.js'
 import { recordAuditEvent, requireAuth, requirePermission, resolveSessionAuth } from '../middleware/rbac.js'
 import { getSmsConfig, maskMobile, sendTransactionalSms } from '../services/smsService.js'
 
@@ -175,18 +176,57 @@ function isPasswordExpired(passwordChangedAt: Date): boolean {
   return ageMs > PASSWORD_MAX_AGE_DAYS * 24 * 60 * 60 * 1000
 }
 
-async function createSessionCookie(userId: string, req: { secure?: boolean; headers: Record<string, unknown>; ip?: string }, res: { cookie: Function }) {
+async function createSessionCookie(
+  userId: string,
+  req: { secure?: boolean; headers: Record<string, unknown>; ip?: string },
+  res: { cookie: Function },
+  opts?: { roleCode?: string; organizationId?: string; authMethod?: string },
+): Promise<string> {
   const token = randomBytes(32).toString('base64url')
+  const familyId = randomUUID()
+  const meta = extractClientSessionMeta(req)
+
   await prisma.refreshSession.create({
     data: {
       userId,
-      familyId: randomUUID(),
+      familyId,
       tokenHash: hashToken(token),
-      userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].slice(0, 255) : null,
-      ipAddress: req.ip ?? null,
+      userAgent: meta.userAgent,
+      ipAddress: meta.ipAddress,
+      deviceType: meta.deviceType,
+      osName: meta.osName,
+      browserName: meta.browserName,
+      lastActivityAt: new Date(),
       expiresAt: new Date(Date.now() + SESSION_MS),
+      createdBy: userId,
     },
   })
+
+  await prisma.userLoginHistory
+    .create({
+      data: {
+        userId,
+        organizationId: opts?.organizationId ?? DEFAULT_ORG_ID,
+        sessionFamilyId: familyId,
+        roleCode: opts?.roleCode ?? null,
+        loginStatus: 'SUCCESS',
+        authMethod: opts?.authMethod ?? 'PASSWORD',
+        ipAddress: meta.ipAddress,
+        forwardedFor: meta.forwardedFor,
+        userAgent: meta.userAgent,
+        deviceType: meta.deviceType,
+        osName: meta.osName,
+        osVersion: meta.osVersion,
+        browserName: meta.browserName,
+        browserVersion: meta.browserVersion,
+        deviceFingerprint: meta.deviceFingerprint,
+        isActive: true,
+        createdBy: userId,
+        updatedBy: userId,
+      },
+    })
+    .catch(() => null)
+
   res.cookie(SESSION_COOKIE, token, {
     path: '/',
     httpOnly: true,
@@ -194,6 +234,7 @@ async function createSessionCookie(userId: string, req: { secure?: boolean; head
     secure: Boolean(req.secure || process.env.NODE_ENV === 'production'),
     maxAge: SESSION_MS,
   })
+  return familyId
 }
 
 async function resolveUserRole(userId: string): Promise<string> {
@@ -662,6 +703,29 @@ authRouter.post('/login', authLimiter, async (req, res) => {
       },
     })
 
+    const failMeta = extractClientSessionMeta(req)
+    await prisma.userLoginHistory
+      .create({
+        data: {
+          userId: user.id,
+          loginStatus: shouldLock ? 'LOCKED' : 'FAILED',
+          failureReason: shouldLock ? 'ACCOUNT_LOCKED' : 'INVALID_PASSWORD',
+          authMethod: 'PASSWORD',
+          ipAddress: failMeta.ipAddress,
+          forwardedFor: failMeta.forwardedFor,
+          userAgent: failMeta.userAgent,
+          deviceType: failMeta.deviceType,
+          osName: failMeta.osName,
+          osVersion: failMeta.osVersion,
+          browserName: failMeta.browserName,
+          browserVersion: failMeta.browserVersion,
+          deviceFingerprint: failMeta.deviceFingerprint,
+          isActive: false,
+          createdBy: user.id,
+        },
+      })
+      .catch(() => null)
+
     res.status(shouldLock ? 423 : 401).json({
       ok: false,
       error: shouldLock
@@ -704,13 +768,17 @@ authRouter.post('/login', authLimiter, async (req, res) => {
     return
   }
 
-  await createSessionCookie(updated.id, req, res)
   const roleId = await resolveUserRole(updated.id)
   const assignments = await prisma.userRoleAssignment.findMany({
     where: { userId: updated.id, status: 'ACTIVE' },
     include: { role: { include: { permissions: { include: { permission: true } } } } },
   })
   const roleCodes = assignments.map((a) => a.role.code)
+  await createSessionCookie(updated.id, req, res, {
+    roleCode: roleCodes[0] ?? 'SIOS_LEARNER',
+    organizationId: assignments[0]?.organizationId ?? DEFAULT_ORG_ID,
+    authMethod: 'PASSWORD',
+  })
   const permissions = Array.from(
     new Set(assignments.flatMap((a) => a.role.permissions.map((rp) => rp.permission.code))),
   )
@@ -855,6 +923,18 @@ authRouter.post('/refresh', async (req, res) => {
       where: { familyId: session.familyId, revokedAt: null },
       data: { revokedAt: new Date() },
     })
+    await prisma.userLoginHistory
+      .updateMany({
+        where: { sessionFamilyId: session.familyId, isActive: true },
+        data: {
+          isActive: false,
+          loginStatus: 'REVOKED',
+          loggedOutAt: new Date(),
+          logoutReason: 'REFRESH_REUSE',
+          updatedBy: session.userId,
+        },
+      })
+      .catch(() => null)
     await prisma.securityEvent.create({
       data: {
         userId: session.userId,
@@ -868,12 +948,24 @@ authRouter.post('/refresh', async (req, res) => {
   }
 
   if (session.expiresAt <= new Date() || session.user.status !== 'ACTIVE') {
+    await prisma.userLoginHistory
+      .updateMany({
+        where: { sessionFamilyId: session.familyId, isActive: true },
+        data: {
+          isActive: false,
+          loggedOutAt: new Date(),
+          logoutReason: 'TOKEN_EXPIRED',
+          updatedBy: session.userId,
+        },
+      })
+      .catch(() => null)
     res.clearCookie(SESSION_COOKIE, { path: '/' }).status(401).json({ ok: false, error: 'Session expired' })
     return
   }
 
   const nextToken = randomBytes(32).toString('base64url')
   const nextHash = hashToken(nextToken)
+  const refreshMeta = extractClientSessionMeta(req)
 
   await prisma.$transaction([
     prisma.refreshSession.update({
@@ -885,10 +977,19 @@ authRouter.post('/refresh', async (req, res) => {
         userId: session.userId,
         familyId: session.familyId,
         tokenHash: nextHash,
-        userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].slice(0, 255) : null,
-        ipAddress: req.ip ?? null,
+        userAgent: refreshMeta.userAgent,
+        ipAddress: refreshMeta.ipAddress,
+        deviceType: refreshMeta.deviceType,
+        osName: refreshMeta.osName,
+        browserName: refreshMeta.browserName,
+        lastActivityAt: new Date(),
         expiresAt: new Date(Date.now() + SESSION_MS),
+        createdBy: session.userId,
       },
+    }),
+    prisma.userLoginHistory.updateMany({
+      where: { sessionFamilyId: session.familyId, isActive: true },
+      data: { lastActivityAt: new Date(), updatedBy: session.userId },
     }),
   ])
 
@@ -982,10 +1083,29 @@ authRouter.post('/change-password', async (req, res) => {
 authRouter.post('/logout', async (req, res) => {
   const token = req.cookies?.[SESSION_COOKIE]
   if (typeof token === 'string' && token.length >= 20) {
+    const tokenHash = hashToken(token)
+    const session = await prisma.refreshSession.findUnique({
+      where: { tokenHash },
+      select: { familyId: true, userId: true },
+    })
     await prisma.refreshSession.updateMany({
-      where: { tokenHash: hashToken(token), revokedAt: null },
+      where: { tokenHash, revokedAt: null },
       data: { revokedAt: new Date() },
     })
+    if (session) {
+      await prisma.userLoginHistory
+        .updateMany({
+          where: { sessionFamilyId: session.familyId, isActive: true },
+          data: {
+            isActive: false,
+            loginStatus: 'LOGOUT',
+            loggedOutAt: new Date(),
+            logoutReason: 'USER_LOGOUT',
+            updatedBy: session.userId,
+          },
+        })
+        .catch(() => null)
+    }
   }
   res.clearCookie(SESSION_COOKIE, { path: '/' }).json({ ok: true })
 })
@@ -1076,7 +1196,18 @@ authRouter.get('/sessions', requireAuth, async (req, res) => {
   const sessions = await prisma.refreshSession.findMany({
     where: { userId: auth.userId, revokedAt: null, expiresAt: { gt: new Date() } },
     orderBy: { createdAt: 'desc' },
-    select: { id: true, tokenHash: true, userAgent: true, ipAddress: true, createdAt: true, expiresAt: true },
+    select: {
+      id: true,
+      tokenHash: true,
+      userAgent: true,
+      ipAddress: true,
+      deviceType: true,
+      osName: true,
+      browserName: true,
+      lastActivityAt: true,
+      createdAt: true,
+      expiresAt: true,
+    },
   })
 
   res.json({
@@ -1085,11 +1216,90 @@ authRouter.get('/sessions', requireAuth, async (req, res) => {
       id: s.id,
       userAgent: s.userAgent ?? 'Web Browser',
       ipAddress: s.ipAddress ?? 'Unknown',
+      deviceType: s.deviceType ?? 'Desktop',
+      osName: s.osName ?? 'Unknown OS',
+      browserName: s.browserName ?? 'Web Browser',
+      lastActivityAt: s.lastActivityAt,
       createdAt: s.createdAt,
       expiresAt: s.expiresAt,
       isCurrent: s.tokenHash === currentHash,
     })),
   })
+})
+
+/**
+ * GET /api/auth/login-history - Paginated login & session audit history for the current user.
+ */
+authRouter.get('/login-history', requireAuth, async (req, res) => {
+  const auth = req.auth!
+  const page = Math.max(1, Number(req.query.page ?? 1) || 1)
+  const pageSize = Math.min(50, Math.max(1, Number(req.query.pageSize ?? 10) || 10))
+  const loginStatus = typeof req.query.loginStatus === 'string' ? req.query.loginStatus.trim() : ''
+
+  const where: Prisma.UserLoginHistoryWhereInput = {
+    userId: auth.userId,
+    ...(loginStatus ? { loginStatus } : {}),
+  }
+
+  const [total, items] = await Promise.all([
+    prisma.userLoginHistory.count({ where }),
+    prisma.userLoginHistory.findMany({
+      where,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      orderBy: { loggedInAt: 'desc' },
+      select: {
+        id: true,
+        roleCode: true,
+        loginStatus: true,
+        failureReason: true,
+        authMethod: true,
+        ipAddress: true,
+        deviceType: true,
+        osName: true,
+        osVersion: true,
+        browserName: true,
+        browserVersion: true,
+        isActive: true,
+        loggedInAt: true,
+        lastActivityAt: true,
+        loggedOutAt: true,
+        logoutReason: true,
+      },
+    }),
+  ])
+
+  res.json({ ok: true, total, page, pageSize, items })
+})
+
+/**
+ * GET /api/auth/login-history/admin - Paginated login & session audit history across users (Admin/Audit).
+ */
+authRouter.get('/login-history/admin', requirePermission('audit:view'), async (req, res) => {
+  const page = Math.max(1, Number(req.query.page ?? 1) || 1)
+  const pageSize = Math.min(50, Math.max(1, Number(req.query.pageSize ?? 10) || 10))
+  const userId = typeof req.query.userId === 'string' ? req.query.userId.trim() : ''
+  const loginStatus = typeof req.query.loginStatus === 'string' ? req.query.loginStatus.trim() : ''
+
+  const where: Prisma.UserLoginHistoryWhereInput = {
+    ...(userId ? { userId } : {}),
+    ...(loginStatus ? { loginStatus } : {}),
+  }
+
+  const [total, items] = await Promise.all([
+    prisma.userLoginHistory.count({ where }),
+    prisma.userLoginHistory.findMany({
+      where,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      orderBy: { loggedInAt: 'desc' },
+      include: {
+        user: { select: { email: true, profile: { select: { displayName: true } } } },
+      },
+    }),
+  ])
+
+  res.json({ ok: true, total, page, pageSize, items })
 })
 
 /**
@@ -1110,6 +1320,19 @@ authRouter.delete('/sessions/:sessionId', requireAuth, async (req, res) => {
     where: { id: sessionId },
     data: { revokedAt: new Date() },
   })
+
+  await prisma.userLoginHistory
+    .updateMany({
+      where: { sessionFamilyId: target.familyId, isActive: true },
+      data: {
+        isActive: false,
+        loginStatus: 'REVOKED',
+        loggedOutAt: new Date(),
+        logoutReason: 'SESSION_REVOKED',
+        updatedBy: auth.userId,
+      },
+    })
+    .catch(() => null)
 
   await recordAuditEvent({
     req,

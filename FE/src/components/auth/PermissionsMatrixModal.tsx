@@ -93,6 +93,7 @@ const PERMISSION_TREE: ModuleGroup[] = [
           { key: 'grievances', label: 'Grievance Management', codes: { view: 'grievances:view', create: 'grievances:create', edit: 'grievances:edit', delete: 'grievances:delete' } },
           { key: 'monitoring', label: 'Field Monitoring', codes: { view: 'monitoring:view', create: 'monitoring:create', edit: 'monitoring:edit', delete: 'monitoring:delete' } },
           { key: 'circulars', label: 'Circular Management', codes: { view: 'circulars:view', create: 'circulars:create', edit: 'circulars:edit', delete: 'circulars:delete' } },
+          { key: 'communications', label: 'Notifications & Broadcasts', codes: { view: 'communications:view', create: 'communications:create', edit: 'communications:edit', delete: 'communications:delete' } },
           { key: 'devices', label: 'Device Management', codes: { view: 'devices:view', create: 'devices:create', edit: 'devices:edit', delete: 'devices:delete' } },
           { key: 'bulk-import', label: 'Bulk Data Import', codes: { view: 'import:view', create: 'import:create' } },
         ],

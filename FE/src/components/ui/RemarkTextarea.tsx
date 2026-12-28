@@ -26,8 +26,8 @@ export function RemarkTextarea({
   label = 'Verification Remark',
   value,
   onChange,
-  maxWords = 150,
-  placeholder = 'Optional for approve, required for reject (max 150 words)',
+  maxChars = 200,
+  placeholder = 'Optional for approve, required for reject',
   rows = 2,
   error,
   disabled = false,
@@ -36,37 +36,22 @@ export function RemarkTextarea({
   value: string
   onChange: (next: string) => void
   maxWords?: number
+  maxChars?: number
   placeholder?: string
   rows?: number
   error?: string
   disabled?: boolean
 }) {
-  const words = countWords(value)
-  const atLimit = words >= maxWords
-
   const handleChange = (e: ChangeEvent<HTMLTextAreaElement>) => {
-    const raw = e.target.value
-    if (countWords(raw) <= maxWords) {
-      onChange(raw)
-    } else {
-      onChange(clampToMaxWords(raw, maxWords))
-    }
+    onChange(e.target.value.slice(0, maxChars))
   }
 
   return (
     <div className="space-y-1">
-      <div className="flex items-center justify-between gap-2">
-        <label className="block text-xs font-semibold text-slate-700">{label}</label>
-        <span
-          className={`text-[11px] font-medium ${
-            atLimit ? 'text-amber-700' : 'text-slate-500'
-          }`}
-        >
-          {words} / {maxWords} words
-        </span>
-      </div>
+      <label className="block text-xs font-semibold text-slate-700">{label}</label>
       <textarea
         rows={rows}
+        maxLength={maxChars}
         value={value}
         disabled={disabled}
         onChange={handleChange}

@@ -35,6 +35,8 @@ import { RoleManagementPage } from './pages/gov/RoleManagementPage'
 import { CentreApprovalsPage } from './pages/gov/CentreApprovalsPage'
 import { SchoolRegistryPage } from './pages/gov/SchoolRegistryPage'
 import { StudentApprovalsPage } from './pages/gov/StudentApprovalsPage'
+import { CommunicationAccessConfigPage } from './pages/gov/CommunicationAccessConfigPage'
+import { CommunicationManagementPage } from './pages/gov/CommunicationManagementPage'
 import { SmsManagementPage } from './pages/gov/SmsManagementPage'
 import { StudentEnrolmentPage } from './pages/gov/StudentEnrolmentPage'
 import { UserManagementPage } from './pages/gov/UserManagementPage'
@@ -205,6 +207,13 @@ function WorkspaceRouter() {
       return <RegistrationSettingsPanel />
     case 'sms-management':
       return <SmsManagementPage />
+    case 'role-hierarchy':
+    case 'communication-config':
+      return <CommunicationAccessConfigPage />
+    case 'notifications-broadcasts':
+    case 'communication-management':
+    case 'communications':
+      return <CommunicationManagementPage />
     case 'role-management':
       return <RoleManagementPage />
     case 'school-registry':
@@ -321,49 +330,49 @@ export default function App() {
     <>
       <AccessibilityWidget />
       <Routes>
-      {/* Public Marketing & Legal Routes */}
-      <Route path="/" element={<PublicSite />} />
-      <Route path="/product" element={<PublicSite />} />
-      <Route path="/features" element={<PublicSite />} />
-      <Route path="/solutions" element={<PublicSite />} />
-      <Route path="/how-it-works" element={<PublicSite />} />
-      <Route path="/pricing" element={<Navigate to="/solutions" replace />} />
-      <Route path="/resources" element={<PublicSite />} />
-      <Route path="/about" element={<PublicSite />} />
-      <Route path="/contact" element={<PublicSite />} />
-      <Route path="/demo" element={<PublicSite />} />
-      <Route path="/privacy" element={<PublicSite />} />
-      <Route path="/terms" element={<PublicSite />} />
+        {/* Public Marketing & Legal Routes */}
+        <Route path="/" element={<PublicSite />} />
+        <Route path="/product" element={<PublicSite />} />
+        <Route path="/features" element={<PublicSite />} />
+        <Route path="/solutions" element={<PublicSite />} />
+        <Route path="/how-it-works" element={<PublicSite />} />
+        <Route path="/pricing" element={<Navigate to="/solutions" replace />} />
+        <Route path="/resources" element={<PublicSite />} />
+        <Route path="/about" element={<PublicSite />} />
+        <Route path="/contact" element={<PublicSite />} />
+        <Route path="/demo" element={<PublicSite />} />
+        <Route path="/privacy" element={<PublicSite />} />
+        <Route path="/terms" element={<PublicSite />} />
 
-      {/* Auth & Onboarding Routes */}
-      <Route path="/auth/*" element={<AuthPage />} />
-      <Route path="/onboarding/*" element={<AuthPage />} />
-      <Route path="/sios" element={<Navigate to="/app/department/dashboard" replace />} />
-      <Route path="/app/:roleBase/settings" element={<ProtectedWorkspace><SettingsPage /></ProtectedWorkspace>} />
-      <Route path="/app/:roleBase/settings/master-management" element={<ProtectedWorkspace><MasterManagementPage /></ProtectedWorkspace>} />
-      <Route path="/app/:roleBase/settings/homepage" element={<ProtectedWorkspace><HomepageSettingsPage /></ProtectedWorkspace>} />
+        {/* Auth & Onboarding Routes */}
+        <Route path="/auth/*" element={<AuthPage />} />
+        <Route path="/onboarding/*" element={<AuthPage />} />
+        <Route path="/sios" element={<Navigate to="/app/department/dashboard" replace />} />
+        <Route path="/app/:roleBase/settings" element={<ProtectedWorkspace><SettingsPage /></ProtectedWorkspace>} />
+        <Route path="/app/:roleBase/settings/master-management" element={<ProtectedWorkspace><MasterManagementPage /></ProtectedWorkspace>} />
+        <Route path="/app/:roleBase/settings/homepage" element={<ProtectedWorkspace><HomepageSettingsPage /></ProtectedWorkspace>} />
 
-      {/* Authenticated / Workspace App Routes */}
-      <Route
-        path="/app/:roleBase"
-        element={
-          <ProtectedWorkspace>
-            <WorkspaceRouter />
-          </ProtectedWorkspace>
-        }
-      />
-      <Route
-        path="/app/:roleBase/:pageSlug"
-        element={
-          <ProtectedWorkspace>
-            <WorkspaceRouter />
-          </ProtectedWorkspace>
-        }
-      />
+        {/* Authenticated / Workspace App Routes */}
+        <Route
+          path="/app/:roleBase"
+          element={
+            <ProtectedWorkspace>
+              <WorkspaceRouter />
+            </ProtectedWorkspace>
+          }
+        />
+        <Route
+          path="/app/:roleBase/:pageSlug"
+          element={
+            <ProtectedWorkspace>
+              <WorkspaceRouter />
+            </ProtectedWorkspace>
+          }
+        />
 
-      {/* Fallback */}
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+        {/* Fallback */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
     </>
   )
 }
