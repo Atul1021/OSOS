@@ -85,7 +85,7 @@ orgRouter.get('/geo/blocks', async (req, res) => {
   res.json({ ok: true, items: blocks })
 })
 
-const VALID_FORM_TYPES = ['STUDENT', 'CENTRE', 'USER', 'CONTENT', 'SYLLABUS'] as const
+const VALID_FORM_TYPES = ['STUDENT', 'CENTRE', 'USER', 'CONTENT', 'SYLLABUS', 'QUIZ', 'QUESTION_BANK', 'ASSIGNMENT'] as const
 
 orgRouter.get('/registration-config', async (req, res) => {
   const rawType = typeof req.query.formType === 'string' ? req.query.formType : 'STUDENT'

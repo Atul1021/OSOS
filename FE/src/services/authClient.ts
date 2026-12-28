@@ -301,7 +301,7 @@ export interface RegistrationFieldConfig {
   errorMessage: string
 }
 
-export type RegistrationFormType = 'STUDENT' | 'CENTRE' | 'USER' | 'CONTENT' | 'SYLLABUS'
+export type RegistrationFormType = 'STUDENT' | 'CENTRE' | 'USER' | 'CONTENT' | 'SYLLABUS' | 'QUIZ' | 'QUESTION_BANK' | 'ASSIGNMENT'
 
 export async function fetchRegistrationConfig(formType: RegistrationFormType = 'STUDENT'): Promise<{
   fields: RegistrationFieldConfig[]
