@@ -314,10 +314,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const liveName = authUser?.displayName?.trim() || ''
   const liveInitials = liveName
     ? liveName
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((p) => p[0]?.toUpperCase() ?? '')
-        .join('')
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((p) => p[0]?.toUpperCase() ?? '')
+      .join('')
     : ''
   const demoName = liveName || fallbackProfile.name
   const demoInitials = liveInitials || fallbackProfile.initials
@@ -412,11 +412,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                                 key={sub}
                                 type="button"
                                 onClick={() => go(subPath)}
-                                className={`flex w-full items-center rounded-md px-2.5 py-1.5 text-left text-[11px] transition ${
-                                  subActive
+                                className={`flex w-full items-center rounded-md px-2.5 py-1.5 text-left text-[11px] transition ${subActive
                                     ? 'bg-[#e7f6f1] font-semibold text-[#0c7a72]'
                                     : 'font-medium text-[#5c7376] hover:bg-[#f4f9f7] hover:text-[#173f4a]'
-                                }`}
+                                  }`}
                               >
                                 <span className="truncate">{navText(language, sub)}</span>
                               </button>
@@ -519,9 +518,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                 }
               }}
               aria-expanded={userMenuOpen}
-              className={`user-card w-full !border-t-0 text-left transition hover:bg-[#f1f7f5] ${
-                userMenuOpen ? 'bg-[#f1f7f5] ring-1 ring-[#0B7A75]/30' : ''
-              }`}
+              className={`user-card w-full !border-t-0 text-left transition hover:bg-[#f1f7f5] ${userMenuOpen ? 'bg-[#f1f7f5] ring-1 ring-[#0B7A75]/30' : ''
+                }`}
             >
               <span className="user-avatar relative">
                 {displayCopy(demoInitials)}
