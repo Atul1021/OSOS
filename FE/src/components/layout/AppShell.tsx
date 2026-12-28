@@ -185,6 +185,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => document.body.classList.remove('dark-mode')
   }, [dark])
   const language = useAppStore((s) => s.language)
+  const pageHeaderCount = useAppStore((s) => s.pageHeaderCount)
   const session = useAppStore((s) => s.session)
   const collapsed = useAppStore((s) => s.collapsed)
   const toggleCollapsed = useAppStore((s) => s.toggleCollapsed)
@@ -558,13 +559,20 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Menu size={20} />
             </button>
 
-            <h1 className="truncate text-base font-bold tracking-tight text-[#173f4a] sm:text-lg">
-              {isDashboard
-                ? role.category === 'government'
-                  ? t(language, 'govDashboardTitle')
-                  : ui('ui.value1-overview', { value1: navText(language, role.label) })
-                : translateCurrentPage(current)}
-            </h1>
+            <div className="flex min-w-0 items-center gap-2">
+              <h1 className="truncate text-base font-bold tracking-tight text-[#173f4a] sm:text-lg">
+                {isDashboard
+                  ? role.category === 'government'
+                    ? t(language, 'govDashboardTitle')
+                    : ui('ui.value1-overview', { value1: navText(language, role.label) })
+                  : translateCurrentPage(current)}
+              </h1>
+              {pageHeaderCount !== null && !isDashboard && (
+                <span className="inline-flex shrink-0 items-center rounded-full bg-[#eef8f6] px-2.5 py-0.5 text-xs font-bold text-[#0B7A75] ring-1 ring-[#b9ddd6]">
+                  {pageHeaderCount}
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="ml-auto flex shrink-0 items-center gap-2">

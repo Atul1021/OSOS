@@ -518,6 +518,11 @@ studentRouter.get('/assignments', async (req, res) => {
         description: hw.description,
         instructions: hw.instructions,
         submissionMode: hw.submissionMode,
+        creationMode: hw.creationMode,
+        attachmentUrl: hw.attachmentUrl,
+        attachmentName: hw.attachmentName,
+        attachmentMime: hw.attachmentMime,
+        attachmentSize: hw.attachmentSize,
         grade: hw.grade,
         subject: hw.subject,
         chapter: hw.chapter,
@@ -1692,9 +1697,29 @@ studentRouter.get(
   res.json({ ok: true, items, total, page, pageSize })
 })
 
+studentRouter.get('/assignments/:id/file', async (req, res) => {
+  const hw = await prisma.studentHomework.findUnique({
+    where: { id: String(req.params.id) },
+    select: { id: true, attachmentPath: true, attachmentMime: true, attachmentName: true },
+  })
+  if (!hw || !hw.attachmentPath) {
+    res.status(404).json({ ok: false, error: 'Assignment file not found' })
+    return
+  }
+  const absPath = path.resolve(hw.attachmentPath)
+  if (!absPath.startsWith(assignmentUploadDir)) {
+    res.status(403).json({ ok: false, error: 'Access denied' })
+    return
+  }
+  res.setHeader('Content-Type', hw.attachmentMime || 'application/octet-stream')
+  res.setHeader('Content-Disposition', `inline; filename="${(hw.attachmentName || 'assignment').replace(/"/g, '')}"`)
+  res.sendFile(absPath)
+})
+
 studentRouter.post(
   '/manage/assignments',
   requireAnyPermission('enrolment:create', 'assessments:create', 'assessments:manage'),
+  handleAssignmentUpload,
   async (req, res) => {
     const questionSchema = z.object({
       questionType: z.enum(['SINGLE_CHOICE', 'MULTI_CHOICE', 'TEXT']).default('TEXT'),
@@ -1703,27 +1728,55 @@ studentRouter.post(
       correctIndex: z.number().int().min(0).max(5).default(0),
       correctIndices: z.array(z.number().int().min(0).max(5)).default([]),
       expectedAnswer: z.string().trim().max(400).optional().nullable(),
-      marks: z.number().int().min(1).max(20).default(1),
+      marks: z.coerce.number().int().min(1).max(20).default(1),
     })
+
+    let rawQuestions: unknown = req.body.questions
+    if (typeof rawQuestions === 'string' && rawQuestions.trim()) {
+      try {
+        rawQuestions = JSON.parse(rawQuestions)
+      } catch {
+        res.status(400).json({ ok: false, error: 'Invalid questions JSON' })
+        return
+      }
+    } else if (!Array.isArray(rawQuestions)) {
+      rawQuestions = []
+    }
+
     const schema = z.object({
       title: z.string().trim().min(3).max(160),
       description: z.string().trim().max(1000).optional(),
       instructions: z.string().trim().max(1500).optional(),
       submissionMode: z.enum(['HANDWRITTEN', 'SYSTEM', 'BOTH']).default('BOTH'),
+      creationMode: z.enum(['MANUAL', 'UPLOAD']).default('MANUAL'),
       gradeId: z.string().min(1),
       subjectId: z.string().min(1),
       chapterId: z.string().optional().nullable(),
       schoolId: z.string().optional().nullable(),
-      maxMarks: z.number().int().min(1).max(100).default(10),
+      maxMarks: z.coerce.number().int().min(1).max(500).default(10),
       dueDate: z.string().optional().nullable(),
       status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).default('PUBLISHED'),
       questions: z.array(questionSchema).default([]),
     })
-    const parsed = schema.safeParse(req.body)
+    const parsed = schema.safeParse({
+      ...req.body,
+      questions: rawQuestions,
+    })
     if (!parsed.success) {
       res.status(400).json({ ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid assignment payload' })
       return
     }
+
+    const uploadedFile = req.file
+    if (parsed.data.creationMode === 'UPLOAD' && !uploadedFile) {
+      res.status(400).json({ ok: false, error: 'Please upload an assignment file (PDF, JPG, or PNG).' })
+      return
+    }
+
+    const computedMaxMarks =
+      parsed.data.creationMode === 'MANUAL' && parsed.data.questions.length > 0
+        ? parsed.data.questions.reduce((sum, q) => sum + (q.marks || 1), 0)
+        : parsed.data.maxMarks
 
     const centreScope = await getCentreOfferedScope(req)
     const code = `HW-${Date.now().toString(36).toUpperCase()}`
@@ -1734,11 +1787,16 @@ studentRouter.post(
         description: parsed.data.description || null,
         instructions: parsed.data.instructions || null,
         submissionMode: parsed.data.submissionMode,
+        creationMode: parsed.data.creationMode,
+        attachmentPath: uploadedFile?.path ?? null,
+        attachmentName: uploadedFile?.originalname ?? null,
+        attachmentMime: uploadedFile?.mimetype ?? null,
+        attachmentSize: uploadedFile?.size ?? null,
         gradeId: parsed.data.gradeId,
         subjectId: parsed.data.subjectId,
         chapterId: parsed.data.chapterId || null,
         schoolId: centreScope.isCentreScoped ? centreScope.schoolId : parsed.data.schoolId || null,
-        maxMarks: parsed.data.maxMarks,
+        maxMarks: computedMaxMarks,
         dueDate: parsed.data.dueDate ? new Date(parsed.data.dueDate) : null,
         status: parsed.data.status,
         createdBy: req.auth!.userId,

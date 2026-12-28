@@ -655,8 +655,8 @@ export function AuthPage() {
                       { id: 'state-nodal', label: 'State Department Officer', email: 'state.officer@sios.odisha.gov.in' },
                       { id: 'district-nodal', label: 'District Administrator', email: 'district.admin@sios.odisha.gov.in' },
                       { id: 'block-nodal', label: 'Block Administrator', email: 'block.admin@sios.odisha.gov.in' },
-                      { id: 'school', label: 'SIOS Centre Administrator', email: 'centre.admin@sios.odisha.gov.in' },
-                      { id: 'teacher', label: 'Teacher', email: 'teacher@sios.odisha.gov.in' },
+                      { id: 'school', label: 'SIOS Centre Administrator', email: 'sios.centre@sios.odisha.gov.in' },
+                      { id: 'teacher', label: 'Teacher', email: 'sios.teacher@sios.odisha.gov.in' },
                       { id: 'student', label: 'Student', email: 'student@sios.odisha.gov.in' },
                       { id: 'content-creator', label: 'Content Administrator', email: 'content.admin@sios.odisha.gov.in' },
                       { id: 'academic-reviewer', label: 'Content Reviewer/Approver', email: 'content.reviewer@sios.odisha.gov.in' },
@@ -674,7 +674,7 @@ export function AuthPage() {
                           setAuthError('')
                           setSubmitting(true)
                           try {
-                            const user = await loginAuth(item.email, 'Sios@2026!')
+                            const user = await loginAuth(item.email, 'Sios@1234')
                             setAuthUser(user)
                             notify(`Signed in as ${user.displayName}`)
                             go(`${role.base}/dashboard`)

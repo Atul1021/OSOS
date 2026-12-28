@@ -76,6 +76,8 @@ interface HandwrittenCheckerModalProps {
     annotations: AnnotationsMap
   }) => Promise<void>
   // readonly mode
+  fileUrlOverride?: string
+  hideEvaluationSummary?: boolean
   readOnlyMarks?: number | null
   readOnlyStatus?: string
   readOnlyFeedback?: string | null
@@ -106,6 +108,8 @@ export function HandwrittenCheckerModal({
   marksCfg,
   feedbackCfg,
   onSaveEvaluation,
+  fileUrlOverride,
+  hideEvaluationSummary,
   readOnlyMarks,
   readOnlyStatus,
   readOnlyFeedback,
@@ -292,7 +296,8 @@ export function HandwrittenCheckerModal({
     const loadFile = async () => {
       try {
         const token = getAccessToken()
-        const res = await fetch(`/api/student/assignments/submissions/${submissionId}/file`, {
+        const targetUrl = fileUrlOverride || `/api/student/assignments/submissions/${submissionId}/file`
+        const res = await fetch(targetUrl, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
         })
         if (!res.ok) throw new Error(`Unable to load submission file (${res.status})`)
@@ -338,7 +343,7 @@ export function HandwrittenCheckerModal({
         pdfDocRef.current = null
       }
     }
-  }, [open, submissionId, isPdf])
+  }, [open, submissionId, fileUrlOverride, isPdf])
 
   useEffect(() => {
     if (!open || loading || loadError) return
@@ -735,6 +740,7 @@ export function HandwrittenCheckerModal({
           </div>
 
           {/* Right Panel: Evaluation / Read-Only Summary */}
+          {!hideEvaluationSummary && (
           <div className="w-full shrink-0 border-t border-slate-200 bg-white p-4 lg:w-72 lg:border-t-0 lg:border-l">
             {mode === 'evaluate' ? (
               <div className="space-y-3 text-xs">
@@ -838,6 +844,7 @@ export function HandwrittenCheckerModal({
               </div>
             )}
           </div>
+          )}
         </div>
       </div>
     </div>,

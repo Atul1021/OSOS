@@ -120,6 +120,11 @@ export interface StudentHomeworkItem {
   description: string | null
   instructions: string | null
   submissionMode: 'HANDWRITTEN' | 'SYSTEM' | 'BOTH'
+  creationMode?: 'MANUAL' | 'UPLOAD'
+  attachmentUrl?: string | null
+  attachmentName?: string | null
+  attachmentMime?: string | null
+  attachmentSize?: number | null
   grade: { id: string; name: string }
   subject: { id: string; code: string; name: string }
   chapter: { id: string; title: string } | null
@@ -371,6 +376,8 @@ export async function createManageAssignmentApi(payload: {
   description?: string
   instructions?: string
   submissionMode?: 'HANDWRITTEN' | 'SYSTEM' | 'BOTH'
+  creationMode?: 'MANUAL' | 'UPLOAD'
+  file?: File | null
   gradeId: string
   subjectId: string
   chapterId?: string | null
@@ -388,6 +395,24 @@ export async function createManageAssignmentApi(payload: {
     marks: number
   }>
 }): Promise<{ item: any }> {
+  if (payload.file) {
+    const fd = new FormData()
+    fd.append('file', payload.file)
+    fd.append('title', payload.title)
+    if (payload.description) fd.append('description', payload.description)
+    if (payload.instructions) fd.append('instructions', payload.instructions)
+    fd.append('submissionMode', payload.submissionMode ?? 'BOTH')
+    fd.append('creationMode', payload.creationMode ?? 'UPLOAD')
+    fd.append('gradeId', payload.gradeId)
+    fd.append('subjectId', payload.subjectId)
+    if (payload.chapterId) fd.append('chapterId', payload.chapterId)
+    if (payload.schoolId) fd.append('schoolId', payload.schoolId)
+    fd.append('maxMarks', String(payload.maxMarks))
+    if (payload.dueDate) fd.append('dueDate', payload.dueDate)
+    fd.append('status', payload.status)
+    fd.append('questions', JSON.stringify(payload.questions ?? []))
+    return apiPostFormData('/api/student/manage/assignments', fd)
+  }
   return apiPost('/api/student/manage/assignments', payload)
 }
 

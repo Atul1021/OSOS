@@ -912,6 +912,7 @@ export function StudentAssessmentsPage() {
 
 export function StudentHomeworkPage() {
   const notify = useAppStore((s) => s.notify)
+  const setPageHeaderCount = useAppStore((s) => s.setPageHeaderCount)
   const [tab, setTab] = useState<'ALL' | 'PENDING' | 'DRAFT' | 'SUBMITTED' | 'EVALUATED' | 'DUE_EXPIRED'>('ALL')
   const [subjects, setSubjects] = useState<StudentWorkspaceSubject[]>([])
   const [q, setQ] = useState('')
@@ -936,6 +937,7 @@ export function StudentHomeworkPage() {
   const [hwFieldCfg, setHwFieldCfg] = useState<Record<string, RegistrationFieldConfig>>({})
   const [submitting, setSubmitting] = useState(false)
   const [viewCheckedOpen, setViewCheckedOpen] = useState(false)
+  const [viewPaperOpen, setViewPaperOpen] = useState(false)
 
   useEffect(() => {
     fetchStudentWorkspaceApi()
@@ -1118,16 +1120,16 @@ export function StudentHomeworkPage() {
     }
   }
 
+  useEffect(() => {
+    setPageHeaderCount(total)
+    return () => setPageHeaderCount(null)
+  }, [total, setPageHeaderCount])
+
   return (
     <div className="min-w-0 space-y-4">
       <div className="min-w-0 overflow-hidden rounded-2xl border border-[#e5eeec] bg-white shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-          <div>
-            <span className="text-[10px] font-bold tracking-wider text-[#0B7A75] uppercase">STUDENT HOMEWORK &amp; ASSIGNMENTS</span>
-            <h1 className="font-[Manrope] text-lg font-extrabold text-[#173f4a]">Assigned Homework ({total})</h1>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3.5 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 w-full">
             <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
               {(['ALL', 'PENDING', 'DRAFT', 'SUBMITTED', 'EVALUATED', 'DUE_EXPIRED'] as const).map((tKey) => (
                 <button
@@ -1166,7 +1168,7 @@ export function StudentHomeworkPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5 border-b border-slate-100 bg-slate-50/50 px-4 py-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2 border-b border-slate-100 bg-slate-50/50 px-3.5 py-2 sm:grid-cols-3">
           <div className="relative sm:col-span-2">
             <Search size={13} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
             <input
@@ -1176,7 +1178,7 @@ export function StudentHomeworkPage() {
                 setPage(1)
               }}
               placeholder="Search homework title or code…"
-              className="h-9 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-8 text-xs outline-none focus:border-[#0B7A75]"
+              className="h-8 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-8 text-xs outline-none focus:border-[#0B7A75]"
             />
           </div>
           <SelectDropdown
@@ -1484,6 +1486,24 @@ export function StudentHomeworkPage() {
                   </div>
                 )}
 
+                {activeHw.attachmentName && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#b9ddd6] bg-[#eef8f6]/70 px-3.5 py-2.5">
+                    <div>
+                      <div className="text-[10px] font-bold tracking-wider text-[#0B7A75] uppercase">
+                        Assignment Question Paper
+                      </div>
+                      <div className="text-xs font-semibold text-slate-800">{activeHw.attachmentName}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setViewPaperOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B7A75] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#096460]"
+                    >
+                      <Eye size={12} /> View Paper
+                    </button>
+                  </div>
+                )}
+
                 {(() => {
                   const isLocked =
                     activeHw.dueExpired ||
@@ -1491,6 +1511,21 @@ export function StudentHomeworkPage() {
                     activeHw.submission?.status === 'EVALUATED'
                   return (
                     <>
+                      {hwMode === 'HANDWRITTEN' && activeHw.questions.length > 0 && (
+                        <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                          <div className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                            Questions ({activeHw.questions.length})
+                          </div>
+                          {activeHw.questions.map((qn, qIdx) => (
+                            <div key={qn.id} className="flex items-start justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-xs">
+                              <span className="font-medium text-slate-800">
+                                <strong className="text-[#0B7A75]">Q{qIdx + 1}.</strong> {qn.prompt}
+                              </span>
+                              <span className="shrink-0 text-[10px] font-semibold text-slate-500">{qn.marks} mark(s)</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                       {activeHw.submissionMode === 'BOTH' && (
                         <div className="flex items-center gap-2">
                           <span className="font-semibold text-slate-700">Submission Method:</span>
@@ -1526,6 +1561,40 @@ export function StudentHomeworkPage() {
                       )}
 
                       {hwMode === 'HANDWRITTEN' ? (
+                        isLocked ? (
+                          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#b9ddd6] bg-white px-3.5 py-2.5">
+                              <div>
+                                <div className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                                  Submitted Handwritten Copy
+                                </div>
+                                <div className="mt-0.5 text-xs font-semibold text-slate-800">
+                                  {activeHw.submission?.attachmentName || 'No file uploaded'}
+                                </div>
+                              </div>
+                              {activeHw.submission?.id && activeHw.submission?.attachmentName && (
+                                <button
+                                  type="button"
+                                  onClick={() => setViewCheckedOpen(true)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B7A75] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#096460]"
+                                >
+                                  <Eye size={12} />
+                                  {activeHw.submission.status === 'EVALUATED' || activeHw.submission.status === 'REVISION_NEEDED'
+                                    ? 'View Checked Copy'
+                                    : 'View Uploaded Copy'}
+                                </button>
+                              )}
+                            </div>
+                            {responseText.trim() && (
+                              <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5">
+                                <div className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                                  {hwFieldCfg.hwStudentNotes?.label || 'Student Notes'}
+                                </div>
+                                <p className="mt-1 text-xs text-slate-700">{responseText}</p>
+                              </div>
+                            )}
+                          </div>
+                        ) : (
                         <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
                           <div>
                             <label className="mb-1 block font-semibold text-slate-700">
@@ -1534,7 +1603,6 @@ export function StudentHomeworkPage() {
                             </label>
                             <input
                               type="file"
-                              disabled={isLocked}
                               accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
                               onChange={(e) => handleFilePick(e.target.files?.[0] ?? null)}
                               className={`block w-full rounded-lg border bg-white p-2 text-xs ${hwFieldErrors.file ? 'border-rose-400 bg-rose-50/40' : 'border-slate-200'}`}
@@ -1551,7 +1619,7 @@ export function StudentHomeworkPage() {
                                     className="inline-flex items-center gap-1 rounded-lg bg-[#0B7A75] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#096460]"
                                   >
                                     <Eye size={12} />
-                                    {activeHw.submission.status === 'EVALUATED' || activeHw.submission.status === 'REVISION_NEEDED'
+                                    {activeHw.submission.status === 'REVISION_NEEDED'
                                       ? 'View Checked Copy'
                                       : 'View Uploaded Copy'}
                                   </button>
@@ -1578,7 +1646,6 @@ export function StudentHomeworkPage() {
                                 </div>
                                 <textarea
                                   rows={2}
-                                  disabled={isLocked}
                                   maxLength={notesMax}
                                   value={responseText}
                                   onChange={(e) => {
@@ -1595,6 +1662,7 @@ export function StudentHomeworkPage() {
                             )
                           })()}
                         </div>
+                        )
                       ) : (
                         <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
                           {activeHw.questions.length > 0 ? (
@@ -1783,6 +1851,21 @@ export function StudentHomeworkPage() {
           </div>,
           document.body,
         )}
+      {viewPaperOpen && activeHw?.attachmentName && (
+        <HandwrittenCheckerModal
+          open={viewPaperOpen}
+          mode="readonly"
+          submissionId={activeHw.id}
+          fileUrlOverride={`/api/student/assignments/${activeHw.id}/file`}
+          hideEvaluationSummary
+          fileName={activeHw.attachmentName}
+          fileMime={activeHw.attachmentMime}
+          assignmentTitle={`${activeHw.code} — ${activeHw.title}`}
+          maxMarks={activeHw.maxMarks}
+          onClose={() => setViewPaperOpen(false)}
+        />
+      )}
+
       {viewCheckedOpen && activeHw?.submission?.id && activeHw.submission.attachmentName && (
         <HandwrittenCheckerModal
           open={viewCheckedOpen}

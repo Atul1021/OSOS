@@ -2876,6 +2876,12 @@ model StudentHomework {
   description    String?
   instructions   String?
   submissionMode String    @default("BOTH") // HANDWRITTEN, SYSTEM, BOTH
+  creationMode   String    @default("MANUAL") // MANUAL, UPLOAD
+  attachmentUrl  String?
+  attachmentPath String?
+  attachmentName String?
+  attachmentMime String?
+  attachmentSize Int?
   gradeId        String
   subjectId      String
   chapterId      String?
