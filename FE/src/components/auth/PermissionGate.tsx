@@ -52,6 +52,45 @@ export const SIDEBAR_PERMISSION_MAP: Record<string, string> = {
   Attendance: 'attendance:view',
 }
 
+/**
+ * Canonical permission-driven menu items that can be dynamically granted
+ * to ANY role via Role Management. Only includes labels that map to real
+ * working routes in App.tsx.
+ */
+export const DYNAMIC_PERMISSION_MENUS: Array<{
+  label: string
+  permission: string
+  aliases?: string[]
+}> = [
+  { label: 'User Management', permission: 'users:view' },
+  { label: 'Role Management', permission: 'roles:view' },
+  { label: 'Master Management', permission: 'masters:view' },
+  { label: 'Registration Management', permission: 'registration:view' },
+  { label: 'SMS Management', permission: 'sms:view' },
+  { label: 'School Registry', permission: 'schools:view', aliases: ['Schools', 'Organizations', 'Administration', 'District Network', 'Block Centres'] },
+  { label: 'Student Enrolment', permission: 'enrolment:view', aliases: ['Approvals', 'Student Approvals', 'Administration', 'District Network', 'Block Centres'] },
+  { label: 'Manage Quizzes', permission: 'enrolment:view', aliases: ['Quizzes & Assignments', 'Academics & Programmes'] },
+  { label: 'Manage Assignments', permission: 'enrolment:view', aliases: ['Quizzes & Assignments', 'Academics & Programmes'] },
+  { label: 'Syllabus & Hierarchy', permission: 'syllabus:view', aliases: ['Academics & Programmes'] },
+  { label: 'Content Library', permission: 'content:view', aliases: ['Curriculum & Content', 'Academics & Programmes'] },
+  { label: 'Programmes', permission: 'programmes:view', aliases: ['Academics & Programmes'] },
+  { label: 'Teacher Training', permission: 'training:view', aliases: ['Academics & Programmes'] },
+  { label: 'Notifications & Broadcasts', permission: 'communications:view', aliases: ['Operations'] },
+  { label: 'Helpdesk', permission: 'helpdesk:view', aliases: ['Operations', 'Ticket Desk', 'System Health'] },
+  { label: 'Grievance Management', permission: 'grievances:view', aliases: ['Operations', 'Ticket Desk'] },
+  { label: 'Field Monitoring', permission: 'monitoring:view', aliases: ['Operations'] },
+  { label: 'Circular Management', permission: 'circulars:view', aliases: ['Operations'] },
+  { label: 'Device Management', permission: 'devices:view', aliases: ['Operations', 'System Health'] },
+  { label: 'Bulk Import', permission: 'import:view', aliases: ['Bulk Data Import', 'System Health'] },
+  { label: 'MIS Reports', permission: 'reports:view', aliases: ['Reports', 'Reports & Audit', 'Audit & Compliance'] },
+  { label: 'Audit Trails', permission: 'audit:view', aliases: ['Reports & Audit', 'Audit & Compliance'] },
+  { label: 'Data Quality', permission: 'dataquality:view', aliases: ['Reports & Audit', 'Audit & Compliance'] },
+  { label: 'Manage Assessments', permission: 'assessments:manage', aliases: ['Assessments'] },
+  { label: 'My Learning', permission: 'learning:view', aliases: ['Syllabus', 'Study Materials'] },
+  { label: 'AI Study Studio', permission: 'tutor:view', aliases: ['AI Tutor', 'AI Assistant'] },
+  { label: 'Quizzes & Homework', permission: 'assessments:view', aliases: ['Assessments', 'Quizzes', 'Homework'] },
+]
+
 export const ROUTE_PERMISSION_MAP: Record<string, string> = {
   'user-management': 'users:view',
   'role-management': 'roles:view',

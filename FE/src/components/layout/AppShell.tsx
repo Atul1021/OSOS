@@ -54,7 +54,7 @@ import { getRoleById, getRoleByPath, routeForLink } from '../../config/roles'
 import { demoProfile, navText, t } from '../../i18n/translations'
 import { titleCase } from '../../lib/utils'
 import { useAppStore } from '../../store/useAppStore'
-import { SIDEBAR_PERMISSION_MAP, usePermissionCheck } from '../auth/PermissionGate'
+import { DYNAMIC_PERMISSION_MENUS, SIDEBAR_PERMISSION_MAP, usePermissionCheck } from '../auth/PermissionGate'
 import { CommandPalette } from '../overlays/CommandPalette'
 import { GlobalModal } from '../overlays/GlobalModals'
 import { AssistantDrawer } from '../overlays/AssistantDrawer'
@@ -280,7 +280,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [toast, clearToast])
 
   const role = getRoleById(roleId)
-  const { hasPermission } = usePermissionCheck()
+  const { hasPermission, roleCodes, isAuthenticated } = usePermissionCheck()
+  const isSuperAdmin = roleCodes.includes('SUPER_ADMIN')
   const segment = location.pathname.split('/').filter(Boolean).at(-1) ?? ''
   const isDashboard = location.pathname.endsWith('/dashboard') || location.pathname === role.base
   const current = isDashboard
@@ -354,13 +355,44 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
 
         <nav className="side-nav mt-2" aria-label={ui('ui.main-navigation')}>
-          {role.groups.map((group) => {
-            const visibleLinks = group.links.filter((link) => {
-              const required = SIDEBAR_PERMISSION_MAP[link]
-              return !required || hasPermission(required)
+          {(() => {
+            const shownLabels = new Set<string>()
+            const primaryGroups = role.groups.map((group) => {
+              const visibleLinks = group.links.filter((link) => {
+                const required = SIDEBAR_PERMISSION_MAP[link]
+                return !required || hasPermission(required)
+              })
+              for (const l of visibleLinks) {
+                shownLabels.add(l)
+                for (const sub of SIDEBAR_SUBMENUS[l] ?? []) {
+                  const req = SIDEBAR_PERMISSION_MAP[sub]
+                  if (!req || hasPermission(req)) shownLabels.add(sub)
+                }
+              }
+              return { label: group.label, visibleLinks }
             })
-            if (visibleLinks.length === 0) return null
-            return (
+
+            const dynamicLinks =
+              isAuthenticated && !isSuperAdmin
+                ? DYNAMIC_PERMISSION_MENUS.filter((entry) => {
+                    if (!hasPermission(entry.permission)) return false
+                    if (shownLabels.has(entry.label)) return false
+                    if (entry.aliases?.some((a) => shownLabels.has(a))) return false
+                    return true
+                  }).map((entry) => entry.label)
+                : []
+
+            const renderGroups = [
+              ...primaryGroups,
+              ...(dynamicLinks.length > 0
+                ? [{ label: 'ASSIGNED MODULES', visibleLinks: dynamicLinks }]
+                : []),
+            ]
+
+            return renderGroups.map((group) => {
+              const visibleLinks = group.visibleLinks
+              if (visibleLinks.length === 0) return null
+              return (
               <div className="nav-group" key={group.label}>
                 {!collapsed && <div className="nav-heading">{navText(language, group.label)}</div>}
                 {visibleLinks.map((link, i) => {
@@ -428,8 +460,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                   )
                 })}
               </div>
-            )
-          })}
+              )
+            })
+          })()}
         </nav>
 
         <div className="sidebar-bottom !pt-2">
