@@ -205,6 +205,7 @@ studentRouter.get('/workspace', async (req, res) => {
         chapterId: true,
         topicId: true,
         fileName: true,
+        fileUrl: true,
         mimeType: true,
         fileSize: true,
         createdAt: true,
@@ -212,6 +213,33 @@ studentRouter.get('/workspace', async (req, res) => {
       },
     }),
   ])
+
+  const progressRows =
+    materials.length > 0
+      ? await prisma.contentItemProgress.findMany({
+          where: {
+            userId: req.auth!.userId,
+            contentItemId: { in: materials.map((m) => m.id) },
+          },
+          select: {
+            contentItemId: true,
+            scormVersion: true,
+            lessonLocation: true,
+            lessonStatus: true,
+            suspendData: true,
+            scoreRaw: true,
+            lastPositionSec: true,
+            maxPositionSec: true,
+            durationSec: true,
+            progressPct: true,
+            totalTimeSec: true,
+            exitReason: true,
+            completedAt: true,
+            lastAccessedAt: true,
+          },
+        })
+      : []
+  const progressByItemId = new Map(progressRows.map((p) => [p.contentItemId, p]))
 
   const groupedSubjects = subjects.map((subj) => ({
     id: subj.id,
@@ -221,7 +249,12 @@ studentRouter.get('/workspace', async (req, res) => {
     isCompulsory: ctx.compulsoryMap.get(subj.id) ?? false,
     chapters: chapters.filter((c) => c.subjectId === subj.id),
     learningOutcomes: outcomes.filter((lo) => lo.subjectId === subj.id),
-    materials: materials.filter((m) => m.subjectId === subj.id),
+    materials: materials
+      .filter((m) => m.subjectId === subj.id)
+      .map((m) => ({
+        ...m,
+        progress: progressByItemId.get(m.id) ?? null,
+      })),
   }))
 
   res.json({
@@ -238,6 +271,159 @@ studentRouter.get('/workspace', async (req, res) => {
     subjects: groupedSubjects,
   })
 })
+
+const scormProgressSchema = z.object({
+  scormVersion: z.enum(['SCORM_1_2', 'SCORM_2004']).optional(),
+  lessonLocation: z.string().max(255).optional(),
+  lessonStatus: z.enum(['not attempted', 'incomplete', 'completed', 'passed']).optional(),
+  suspendData: z.string().max(4096).optional(),
+  scoreRaw: z.number().min(0).max(100).nullable().optional(),
+  lastPositionSec: z.number().min(0).max(86400).optional(),
+  durationSec: z.number().min(0).max(86400).optional(),
+  progressPct: z.number().int().min(0).max(100).optional(),
+  addSessionTimeSec: z.number().int().min(0).max(3600).optional(),
+  exitReason: z.enum(['suspend', 'logout', '']).optional(),
+})
+
+const handleGetMaterialProgress = async (req: Request, res: Response) => {
+  const userId = req.auth!.userId
+  const contentItemId = String(req.params.itemId)
+  const record = await prisma.contentItemProgress.findUnique({
+    where: { contentItemId_userId: { contentItemId, userId } },
+  })
+  res.json({
+    ok: true,
+    contentItemId,
+    progress: record ?? {
+      contentItemId,
+      scormVersion: 'SCORM_1_2',
+      lessonLocation: '',
+      lessonStatus: 'not attempted',
+      suspendData: '',
+      scoreRaw: null,
+      lastPositionSec: 0,
+      maxPositionSec: 0,
+      durationSec: 0,
+      progressPct: 0,
+      totalTimeSec: 0,
+      exitReason: '',
+      completedAt: null,
+      lastAccessedAt: null,
+    },
+  })
+}
+
+const handleSaveMaterialProgress = async (req: Request, res: Response) => {
+  const userId = req.auth!.userId
+  const contentItemId = String(req.params.itemId)
+  const parsed = scormProgressSchema.safeParse(req.body ?? {})
+  if (!parsed.success) {
+    res.status(400).json({ ok: false, error: 'Invalid SCORM progress payload' })
+    return
+  }
+
+  const itemExists = await prisma.contentItem.findUnique({
+    where: { id: contentItemId },
+    select: { id: true },
+  })
+  if (!itemExists) {
+    res.status(404).json({ ok: false, error: 'Content item not found' })
+    return
+  }
+
+  const existing = await prisma.contentItemProgress.findUnique({
+    where: { contentItemId_userId: { contentItemId, userId } },
+  })
+  const ctx = await resolveStudentContext(req)
+  const data = parsed.data
+
+  const lastPositionSec = data.lastPositionSec ?? existing?.lastPositionSec ?? 0
+  const durationSec =
+    data.durationSec && data.durationSec > 0 ? data.durationSec : (existing?.durationSec ?? 0)
+  const maxPositionSec = Math.max(existing?.maxPositionSec ?? 0, lastPositionSec)
+
+  const computedPct =
+    durationSec > 0 ? Math.min(100, Math.round((maxPositionSec / durationSec) * 100)) : 0
+  const progressPct = Math.max(
+    existing?.progressPct ?? 0,
+    data.progressPct ?? 0,
+    computedPct,
+  )
+
+  const alreadyComplete =
+    existing?.lessonStatus === 'completed' || existing?.lessonStatus === 'passed'
+  const requestedComplete =
+    data.lessonStatus === 'completed' || data.lessonStatus === 'passed'
+  const nextStatus = alreadyComplete
+    ? existing!.lessonStatus
+    : requestedComplete || progressPct >= 90
+      ? 'completed'
+      : lastPositionSec > 0 || (data.addSessionTimeSec ?? 0) > 0 || data.lessonStatus === 'incomplete'
+        ? 'incomplete'
+        : (existing?.lessonStatus ?? 'not attempted')
+
+  const completedAt =
+    nextStatus === 'completed' || nextStatus === 'passed'
+      ? (existing?.completedAt ?? new Date())
+      : null
+
+  const lessonLocation =
+    data.lessonLocation !== undefined
+      ? data.lessonLocation
+      : String(Math.floor(lastPositionSec))
+
+  const nextTotalTimeSec = (existing?.totalTimeSec ?? 0) + (data.addSessionTimeSec ?? 0)
+  const nextSessionTimeSec = data.addSessionTimeSec ?? existing?.sessionTimeSec ?? 0
+
+  const saved = await prisma.contentItemProgress.upsert({
+    where: { contentItemId_userId: { contentItemId, userId } },
+    create: {
+      contentItemId,
+      userId,
+      studentId: ctx.studentCode || null,
+      scormVersion: data.scormVersion ?? 'SCORM_1_2',
+      lessonLocation,
+      lessonStatus: nextStatus,
+      suspendData: data.suspendData ?? '',
+      scoreRaw: data.scoreRaw ?? null,
+      lastPositionSec,
+      maxPositionSec,
+      durationSec,
+      progressPct: nextStatus === 'completed' && progressPct < 100 && durationSec > 0 && lastPositionSec >= durationSec - 1 ? 100 : progressPct,
+      sessionTimeSec: nextSessionTimeSec,
+      totalTimeSec: nextTotalTimeSec,
+      exitReason: data.exitReason ?? 'suspend',
+      completedAt,
+      lastAccessedAt: new Date(),
+      createdBy: userId,
+      updatedBy: userId,
+    },
+    update: {
+      studentId: ctx.studentCode || existing?.studentId || null,
+      scormVersion: data.scormVersion ?? existing?.scormVersion ?? 'SCORM_1_2',
+      lessonLocation,
+      lessonStatus: nextStatus,
+      suspendData: data.suspendData !== undefined ? data.suspendData : (existing?.suspendData ?? ''),
+      scoreRaw: data.scoreRaw !== undefined ? data.scoreRaw : (existing?.scoreRaw ?? null),
+      lastPositionSec,
+      maxPositionSec,
+      durationSec,
+      progressPct: nextStatus === 'completed' && progressPct < 100 && durationSec > 0 && lastPositionSec >= durationSec - 1 ? 100 : progressPct,
+      sessionTimeSec: nextSessionTimeSec,
+      totalTimeSec: nextTotalTimeSec,
+      exitReason: data.exitReason ?? existing?.exitReason ?? 'suspend',
+      completedAt,
+      lastAccessedAt: new Date(),
+      updatedBy: userId,
+    },
+  })
+
+  res.json({ ok: true, contentItemId, progress: saved })
+}
+
+studentRouter.get('/materials/:itemId/progress', handleGetMaterialProgress)
+studentRouter.put('/materials/:itemId/progress', handleSaveMaterialProgress)
+studentRouter.post('/materials/:itemId/progress', handleSaveMaterialProgress)
 
 studentRouter.get('/quizzes', async (req, res) => {
   const ctx = await resolveStudentContext(req)

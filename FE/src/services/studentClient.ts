@@ -10,6 +10,23 @@ export interface StudentWorkspaceProfile {
   schoolCode: string | null
 }
 
+export interface MaterialScormProgress {
+  contentItemId: string
+  scormVersion: 'SCORM_1_2' | 'SCORM_2004'
+  lessonLocation: string
+  lessonStatus: 'not attempted' | 'incomplete' | 'completed' | 'passed'
+  suspendData: string
+  scoreRaw: number | null
+  lastPositionSec: number
+  maxPositionSec: number
+  durationSec: number
+  progressPct: number
+  totalTimeSec: number
+  exitReason: string
+  completedAt: string | null
+  lastAccessedAt: string | null
+}
+
 export interface StudentWorkspaceMaterial {
   id: string
   code: string
@@ -20,10 +37,12 @@ export interface StudentWorkspaceMaterial {
   chapterId: string | null
   topicId: string | null
   fileName: string
+  fileUrl?: string | null
   mimeType: string
   fileSize: number
   createdAt: string
   contentType: { id: string; name: string } | null
+  progress?: MaterialScormProgress | null
 }
 
 export interface StudentWorkspaceChapter {

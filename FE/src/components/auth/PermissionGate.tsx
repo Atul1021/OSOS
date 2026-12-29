@@ -44,7 +44,7 @@ export const SIDEBAR_PERMISSION_MAP: Record<string, string> = {
   Mindmap: 'student:mindmap',
   Comic: 'student:comic',
   'My Learning': 'learning:view',
-  'Subjects & Chapters': 'student:subjects',
+  Syllabus: 'student:subjects',
   'Study Materials': 'student:materials',
   'Quizzes & Homework': 'assessments:view',
   Quizzes: 'assessments:view',

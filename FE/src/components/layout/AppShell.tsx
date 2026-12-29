@@ -94,7 +94,7 @@ function iconFor(label: string, i: number): LucideIcon {
     Homework: BookOpenCheck,
     'ORF Evaluation': Activity,
     'My Learning': BookOpen,
-    'Subjects & Chapters': Layers3,
+    Syllabus: Layers3,
     'Study Materials': FileText,
     'AI Study Studio': Sparkles,
     Playground: Compass,
@@ -161,7 +161,7 @@ const SIDEBAR_SUBMENUS: Record<string, string[]> = {
   'System Health': ['Device Management', 'Bulk Import', 'Helpdesk'],
   'Reports & Audit': ['MIS Reports', 'Audit Trails', 'Data Quality'],
   'Audit & Compliance': ['Audit Trails', 'Data Quality', 'MIS Reports'],
-  'My Learning': ['Subjects & Chapters', 'Study Materials'],
+  'My Learning': ['Syllabus', 'Study Materials'],
   'AI Study Studio': ['AI Tutor', 'Playground', 'Flashcards', 'Mindmap', 'Comic'],
   'Quizzes & Homework': ['Quizzes', 'Homework'],
 }
@@ -733,10 +733,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main
           className="page-content"
           style={
-            roleId === 'student'
-              ? isLearningBoard
-                ? { padding: 0, display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden', height: 'calc((100vh / 1.28) - 64px)' }
-                : { paddingTop: '14px' }
+            roleId === 'student' && isLearningBoard
+              ? { padding: 0, display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden', height: 'calc((100vh / 1.28) - 58px)' }
               : undefined
           }
         >

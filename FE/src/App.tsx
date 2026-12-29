@@ -134,6 +134,7 @@ function WorkspaceRouter() {
       return <LearningBoardPage initialTab="comic" />
     case 'my-learning':
       return <StudentMyLearningPage initialSection="all" />
+    case 'syllabus':
     case 'subjects-chapters':
       return <StudentMyLearningPage initialSection="subjects" />
     case 'study-materials':

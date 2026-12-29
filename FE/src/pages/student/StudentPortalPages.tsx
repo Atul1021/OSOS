@@ -9,12 +9,12 @@ import {
   ChevronDown,
   ChevronRight,
   Eye,
-  FileText,
   Headphones,
   HelpCircle,
   Megaphone,
   MessageSquare,
   Mic,
+  Play,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -24,9 +24,11 @@ import {
 } from 'lucide-react'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { HandwrittenCheckerModal, type AnnotationsMap } from '../../components/assignments/HandwrittenCheckerModal'
+import { ScormMediaPreview } from '../../components/student/ScormMediaPreview'
 import { Pagination } from '../../components/ui/Pagination'
 import { SelectDropdown } from '../../components/ui/SelectDropdown'
 import { getAccessToken } from '../../services/apiClient'
+import { formatTimeMMSS } from '../../utils/scormRuntime'
 import { fetchRegistrationConfig, type RegistrationFieldConfig } from '../../services/authClient'
 import { toFieldConfigMap, validateConfiguredText } from '../../utils/formConfigRules'
 import {
@@ -38,59 +40,74 @@ import {
   submitStudentAssignmentApi,
   submitStudentQuizAttemptApi,
   type StudentHomeworkItem,
+  type MaterialScormProgress,
   type StudentProgressResponse,
   type StudentQuizDetail,
   type StudentQuizSummary,
   type StudentWorkspaceMaterial,
-  type StudentWorkspaceProfile,
   type StudentWorkspaceSubject,
 } from '../../services/studentClient'
 import { useAppStore } from '../../store/useAppStore'
 import { portalFetch } from '../../services/portalClient'
 
 export function StudentMyLearningPage({ initialSection = 'all' }: { initialSection?: 'all' | 'subjects' | 'materials' }) {
+  const navigate = useNavigate()
   const notify = useAppStore((s) => s.notify)
-  const [searchParams] = useSearchParams()
+  const setPageHeaderCount = useAppStore((s) => s.setPageHeaderCount)
+  const [searchParams, setSearchParams] = useSearchParams()
   const [loading, setLoading] = useState(true)
-  const [profile, setProfile] = useState<StudentWorkspaceProfile | null>(null)
   const [subjects, setSubjects] = useState<StudentWorkspaceSubject[]>([])
   const [selectedSubjectId, setSelectedSubjectId] = useState('')
   const [expandedChapters, setExpandedChapters] = useState<Record<string, boolean>>({})
+  const [chapterQuery, setChapterQuery] = useState('')
+  const [showOutcomes, setShowOutcomes] = useState(false)
 
-  // Materials filter, sort & pagination
+  // Materials filter & accordion
   const [q, setQ] = useState('')
   const [langFilter, setLangFilter] = useState('')
-  const [sortBy, setSortBy] = useState<'title' | 'createdAt'>('createdAt')
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
-  const [matPage, setMatPage] = useState(1)
-  const [matPageSize, setMatPageSize] = useState(6)
+  const [typeFilter, setTypeFilter] = useState<'ALL' | 'PDF' | 'VIDEO' | 'AUDIO' | 'IMAGE'>('ALL')
+  const chapterFilter = searchParams.get('chapterId') || ''
+  const [expandedMatGroups, setExpandedMatGroups] = useState<Record<string, boolean>>({})
 
   // Preview Modal
   const [previewData, setPreviewData] = useState<{
+    contentItemId: string
     title: string
     fileName: string
     mimeType: string
     url: string
+    initialProgress?: MaterialScormProgress | null
   } | null>(null)
+
+  const handleMaterialProgressSaved = useCallback((saved: MaterialScormProgress) => {
+    setSubjects((prev) =>
+      prev.map((subj) => ({
+        ...subj,
+        materials: subj.materials.map((m) =>
+          m.id === saved.contentItemId ? { ...m, progress: saved } : m,
+        ),
+      })),
+    )
+  }, [])
 
   const loadWorkspace = useCallback(async () => {
     setLoading(true)
     try {
       const res = await fetchStudentWorkspaceApi()
-      setProfile(res.profile)
       setSubjects(res.subjects)
       const paramSubj = searchParams.get('subjectId')
       if (paramSubj && res.subjects.some((s) => s.id === paramSubj)) {
         setSelectedSubjectId(paramSubj)
-      } else if (res.subjects.length > 0 && !res.subjects.some((s) => s.id === selectedSubjectId)) {
-        setSelectedSubjectId(res.subjects[0].id)
+      } else {
+        // Default both Syllabus and Study Materials to All Subjects
+        setSelectedSubjectId((prev) => (prev && res.subjects.some((s) => s.id === prev) ? prev : ''))
       }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to load My Learning')
     } finally {
       setLoading(false)
     }
-  }, [notify, searchParams, selectedSubjectId])
+  }, [notify, searchParams])
 
   useEffect(() => {
     void loadWorkspace()
@@ -98,40 +115,199 @@ export function StudentMyLearningPage({ initialSection = 'all' }: { initialSecti
 
   const current = subjects.find((s) => s.id === selectedSubjectId) ?? subjects[0]
 
+  const syllabusSubjects = useMemo(
+    () => (selectedSubjectId ? subjects.filter((s) => s.id === selectedSubjectId) : subjects),
+    [subjects, selectedSubjectId],
+  )
+
+  const totalAllChapters = useMemo(
+    () => subjects.reduce((sum, s) => sum + s.chapters.length, 0),
+    [subjects],
+  )
+
+  const visibleLearningOutcomes = useMemo(
+    () =>
+      syllabusSubjects.flatMap((s) =>
+        s.learningOutcomes.map((lo) => ({ ...lo, _subjectName: s.name, _subjectCode: s.code })),
+      ),
+    [syllabusSubjects],
+  )
+
+  const filteredChapters = useMemo(() => {
+    const needle = chapterQuery.trim().toLowerCase()
+    const rows = syllabusSubjects.flatMap((s) =>
+      s.chapters.map((ch) => ({
+        ...ch,
+        _subjectId: s.id,
+        _subjectName: s.name,
+        _subjectCode: s.code,
+        _materialsCount: s.materials.filter((m) => m.chapterId === ch.id).length,
+      })),
+    )
+    if (!needle) return rows
+    return rows.filter(
+      (ch) =>
+        ch.title.toLowerCase().includes(needle) ||
+        ch._subjectName.toLowerCase().includes(needle) ||
+        ch._subjectCode.toLowerCase().includes(needle) ||
+        (ch.description ?? '').toLowerCase().includes(needle) ||
+        ch.topics.some(
+          (tp) =>
+            tp.title.toLowerCase().includes(needle) ||
+            tp.subtopics.some((sb) => sb.title.toLowerCase().includes(needle)),
+        ),
+    )
+  }, [syllabusSubjects, chapterQuery])
+
+  const totalAllMaterials = useMemo(
+    () => subjects.reduce((sum, s) => sum + s.materials.length, 0),
+    [subjects],
+  )
+
+  const detectMaterialKind = (m: StudentWorkspaceMaterial): 'PDF' | 'VIDEO' | 'AUDIO' | 'IMAGE' | 'OTHER' => {
+    const mime = (m.mimeType ?? '').toLowerCase()
+    const name = (m.fileName ?? '').toLowerCase()
+    if (mime.includes('pdf') || name.endsWith('.pdf')) return 'PDF'
+    if (mime.startsWith('video/') || /\.(mp4|webm|mov)$/.test(name)) return 'VIDEO'
+    if (mime.startsWith('audio/') || /\.(mp3|wav|ogg|m4a)$/.test(name)) return 'AUDIO'
+    if (mime.startsWith('image/') || /\.(png|jpg|jpeg|webp|svg)$/.test(name)) return 'IMAGE'
+    return 'OTHER'
+  }
+
   const filteredMaterials = useMemo(() => {
-    if (!current) return []
     const needle = q.trim().toLowerCase()
-    const list = current.materials.filter((m) => {
+    const sourceSubjects = selectedSubjectId
+      ? subjects.filter((s) => s.id === selectedSubjectId)
+      : subjects
+    const allRows = sourceSubjects.flatMap((s) => {
+      const chMap = new Map(s.chapters.map((c) => [c.id, c.title]))
+      return s.materials.map((m) => ({
+        ...m,
+        _subjectName: s.name,
+        _subjectCode: s.code,
+        _chapterTitle: m.chapterId ? chMap.get(m.chapterId) ?? null : null,
+        _kind: detectMaterialKind(m),
+      }))
+    })
+    const list = allRows.filter((m) => {
+      if (chapterFilter && m.chapterId !== chapterFilter) return false
       if (langFilter && m.language !== langFilter) return false
-      if (needle && !m.title.toLowerCase().includes(needle) && !m.code.toLowerCase().includes(needle)) return false
+      if (typeFilter !== 'ALL' && m._kind !== typeFilter) return false
+      if (
+        needle &&
+        !m.title.toLowerCase().includes(needle) &&
+        !m.code.toLowerCase().includes(needle) &&
+        !m._subjectName.toLowerCase().includes(needle)
+      ) {
+        return false
+      }
       return true
     })
-    return [...list].sort((a, b) => {
-      const cmp =
-        sortBy === 'title'
-          ? a.title.localeCompare(b.title)
-          : new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-      return sortDir === 'asc' ? cmp : -cmp
-    })
-  }, [current, q, langFilter, sortBy, sortDir])
+    return [...list].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    )
+  }, [subjects, selectedSubjectId, chapterFilter, q, langFilter, typeFilter])
 
-  const pagedMaterials = filteredMaterials.slice((matPage - 1) * matPageSize, matPage * matPageSize)
+  useEffect(() => {
+    if (subjects.length === 0) {
+      setPageHeaderCount(null)
+    } else if (initialSection === 'materials') {
+      setPageHeaderCount(filteredMaterials.length)
+    } else {
+      setPageHeaderCount(filteredChapters.length)
+    }
+    return () => setPageHeaderCount(null)
+  }, [subjects.length, initialSection, filteredMaterials.length, filteredChapters.length, setPageHeaderCount])
+
+  const materialGroups = useMemo(() => {
+    const subjectHasChapters = new Map<string, boolean>()
+    for (const m of filteredMaterials) {
+      if (m.chapterId && m._chapterTitle) subjectHasChapters.set(m._subjectCode, true)
+    }
+    const groupsMap = new Map<
+      string,
+      {
+        key: string
+        subjectName: string
+        subjectCode: string
+        chapterLabel: string | null
+        items: typeof filteredMaterials
+      }
+    >()
+    for (const m of filteredMaterials) {
+      const hasCh = Boolean(m.chapterId && m._chapterTitle)
+      const key = `${m._subjectCode}::${hasCh ? m.chapterId : 'GENERAL'}`
+      const chapterLabel = hasCh
+        ? m._chapterTitle
+        : subjectHasChapters.get(m._subjectCode)
+          ? 'General'
+          : null
+      if (!groupsMap.has(key)) {
+        groupsMap.set(key, {
+          key,
+          subjectName: m._subjectName,
+          subjectCode: m._subjectCode,
+          chapterLabel,
+          items: [],
+        })
+      }
+      groupsMap.get(key)!.items.push(m)
+    }
+    return Array.from(groupsMap.values())
+  }, [filteredMaterials])
+
+  const allExpanded =
+    filteredChapters.length > 0 && filteredChapters.every((ch) => Boolean(expandedChapters[ch.id]))
 
   const openMaterialPreview = async (mat: StudentWorkspaceMaterial) => {
     try {
       const token = getAccessToken()
-      const res = await fetch(`/api/content-library/${mat.id}/file`, {
+      const targetUrl = mat.fileUrl || `/api/content-library/files/${encodeURIComponent(mat.fileName)}`
+      const res = await fetch(targetUrl, {
         credentials: 'include',
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       })
-      if (!res.ok) throw new Error('Unable to load file preview')
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => null)
+        throw new Error(errBody?.error || 'Unable to load file preview')
+      }
       const blob = await res.blob()
       const url = URL.createObjectURL(blob)
+      const effectiveMime =
+        mat.mimeType && mat.mimeType !== 'application/octet-stream'
+          ? mat.mimeType
+          : blob.type && blob.type !== 'application/octet-stream'
+            ? blob.type
+            : (() => {
+                const kind = detectMaterialKind(mat)
+                if (kind === 'VIDEO') return 'video/mp4'
+                if (kind === 'AUDIO') return 'audio/mpeg'
+                if (kind === 'IMAGE') return 'image/svg+xml'
+                if (kind === 'PDF') return 'application/pdf'
+                return mat.mimeType || blob.type
+              })()
+      let latestProgress = mat.progress ?? null
+      if (effectiveMime.startsWith('video/') || effectiveMime.startsWith('audio/')) {
+        try {
+          const pRes = await fetch(`/api/student/materials/${encodeURIComponent(mat.id)}/progress`, {
+            credentials: 'include',
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          })
+          if (pRes.ok) {
+            const pJson = (await pRes.json()) as { ok: boolean; progress?: MaterialScormProgress }
+            if (pJson.ok && pJson.progress) latestProgress = pJson.progress
+          }
+        } catch {
+          // fallback to workspace snapshot
+        }
+      }
       setPreviewData({
+        contentItemId: mat.id,
         title: mat.title,
         fileName: mat.fileName,
-        mimeType: mat.mimeType || blob.type,
+        mimeType: effectiveMime,
         url,
+        initialProgress: latestProgress,
       })
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Preview failed')
@@ -144,48 +320,163 @@ export function StudentMyLearningPage({ initialSection = 'all' }: { initialSecti
   }
 
   return (
-    <div className="space-y-4">
-      {/* Header + Subject Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5eeec] bg-white p-4 shadow-xs">
-        <div>
-          <span className="text-[10px] font-bold tracking-wider text-[#087ea4] uppercase">
-            MY LEARNING · CURRICULUM &amp; MATERIALS
-          </span>
-          <h1 className="font-[Manrope] text-lg font-extrabold text-[#173f4a]">
-            {current ? `${current.name} (${current.code})` : 'Select Subject'}
-          </h1>
-          <p className="text-xs text-[#6f8689]">
-            {[profile?.gradeName, profile?.schoolName].filter(Boolean).join(' · ') || 'Enrolled Subjects'}
-          </p>
+    <div className="min-w-0 space-y-2.5">
+      {/* Slim 1-Row Subject & Filter Bar */}
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#e5eeec] bg-white px-2.5 py-1.5 shadow-xs">
+        <div className="w-full min-w-[200px] sm:w-64">
+          <SelectDropdown
+            size="sm"
+            searchable
+            value={selectedSubjectId}
+            placeholder={
+              initialSection === 'materials'
+                ? `All Subjects (${totalAllMaterials})`
+                : `All Subjects (${totalAllChapters} ch)`
+            }
+            options={[
+              {
+                value: '',
+                label:
+                  initialSection === 'materials'
+                    ? `All Subjects (${totalAllMaterials})`
+                    : `All Subjects (${totalAllChapters} ch)`,
+              },
+              ...subjects.map((s) => ({
+                value: s.id,
+                label:
+                  initialSection === 'materials'
+                    ? `${s.name} (${s.code}) · ${s.materials.length}`
+                    : `${s.name} (${s.code}) · ${s.chapters.length} ch`,
+              })),
+            ]}
+            onChange={(nextId) => {
+              setSelectedSubjectId(nextId)
+              setChapterQuery('')
+              setExpandedChapters({})
+              if (chapterFilter) {
+                const next = new URLSearchParams(searchParams)
+                next.delete('chapterId')
+                next.set('subjectId', nextId)
+                setSearchParams(next)
+              }
+            }}
+          />
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {subjects.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => {
-                setSelectedSubjectId(s.id)
-                setMatPage(1)
-              }}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                current?.id === s.id
-                  ? 'bg-[#0B7A75] text-white shadow-xs'
-                  : 'border border-[#dce8e5] bg-[#f8fbfa] text-[#45676a] hover:bg-[#eef7f5]'
-              }`}
-            >
-              {s.name}
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => void loadWorkspace()}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#dce8e5] bg-white text-[#45676a] hover:bg-[#f8fbfa]"
-            title="Refresh"
-          >
-            <RefreshCw size={13} />
-          </button>
-        </div>
+        {initialSection === 'subjects' && (
+          <>
+            <div className="relative min-w-[160px] flex-1">
+              <Search size={13} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={chapterQuery}
+                onChange={(e) => setChapterQuery(e.target.value)}
+                placeholder="Search chapters or topics…"
+                className="h-8 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-8 text-xs outline-none focus:border-[#0B7A75]"
+              />
+            </div>
+            {filteredChapters.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const nextState: Record<string, boolean> = {}
+                  if (!allExpanded) {
+                    filteredChapters.forEach((ch) => {
+                      nextState[ch.id] = true
+                    })
+                  }
+                  setExpandedChapters(nextState)
+                }}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                {allExpanded ? 'Collapse All' : 'Expand All'}
+              </button>
+            )}
+            {visibleLearningOutcomes.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowOutcomes((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                  showOutcomes
+                    ? 'bg-[#0B7A75] text-white'
+                    : 'border border-[#b9ddd6] bg-[#eef8f6] text-[#0B7A75] hover:bg-[#dff2ee]'
+                }`}
+              >
+                <Target size={12} /> {visibleLearningOutcomes.length} LOs
+              </button>
+            )}
+          </>
+        )}
+
+        {initialSection === 'materials' && (
+          <>
+            <div className="relative min-w-[160px] flex-1">
+              <Search size={13} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={q}
+                onChange={(e) => {
+                  setQ(e.target.value)
+                }}
+                placeholder="Search title or code…"
+                className="h-8 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-8 text-xs outline-none focus:border-[#0B7A75]"
+              />
+            </div>
+            <div className="w-28">
+              <SelectDropdown
+                size="sm"
+                value={typeFilter}
+                placeholder="All Types"
+                options={[
+                  { value: 'ALL', label: 'All Types' },
+                  { value: 'PDF', label: 'PDF' },
+                  { value: 'VIDEO', label: 'Video' },
+                  { value: 'AUDIO', label: 'Audio' },
+                  { value: 'IMAGE', label: 'Image' },
+                ]}
+                onChange={(v) => {
+                  setTypeFilter(v as 'ALL' | 'PDF' | 'VIDEO' | 'AUDIO' | 'IMAGE')
+                }}
+              />
+            </div>
+            <div className="w-32">
+              <SelectDropdown
+                size="sm"
+                value={langFilter}
+                placeholder="All Languages"
+                options={[
+                  { value: '', label: 'All Languages' },
+                  { value: 'en', label: 'English' },
+                  { value: 'or', label: 'Odia' },
+                  { value: 'hi', label: 'Hindi' },
+                ]}
+                onChange={(v) => {
+                  setLangFilter(v)
+                }}
+              />
+            </div>
+            {chapterFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = new URLSearchParams(searchParams)
+                  next.delete('chapterId')
+                  setSearchParams(next)
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#b9ddd6] bg-[#eef8f6] px-2.5 py-1.5 text-[11px] font-semibold text-[#0B7A75]"
+              >
+                Filtered Chapter <X size={12} />
+              </button>
+            )}
+          </>
+        )}
+
+        <button
+          type="button"
+          onClick={() => void loadWorkspace()}
+          className="ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#dce8e5] bg-white text-[#45676a] hover:bg-[#f8fbfa]"
+          title="Refresh"
+        >
+          <RefreshCw size={13} />
+        </button>
       </div>
 
       {loading ? (
@@ -202,59 +493,85 @@ export function StudentMyLearningPage({ initialSection = 'all' }: { initialSecti
       ) : (
         <>
           {(initialSection === 'all' || initialSection === 'subjects') && (
-          <div className="rounded-2xl border border-[#e5eeec] bg-white p-5 shadow-xs space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <BookOpen size={16} className="text-[#0B7A75]" />
-                <h2 className="font-[Manrope] text-sm font-extrabold text-[#173f4a]">
-                  Syllabus Chapters ({current.chapters.length})
-                </h2>
+          <div className="rounded-xl border border-[#e5eeec] bg-white p-2.5 shadow-xs space-y-2">
+            {showOutcomes && visibleLearningOutcomes.length > 0 && (
+              <div className="space-y-1.5 rounded-xl border border-[#b9ddd6] bg-[#f7fbfa] p-3">
+                <div className="text-[10px] font-bold tracking-wider text-[#0B7A75] uppercase">
+                  Learning Outcomes ({visibleLearningOutcomes.length})
+                </div>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {visibleLearningOutcomes.map((lo) => (
+                    <div key={lo.id} className="rounded-lg border border-slate-200/80 bg-white px-2.5 py-1.5 text-[11px] text-slate-700">
+                      <strong className="font-mono text-[#0B7A75]">{lo.code}</strong>
+                      {!selectedSubjectId && (
+                        <span className="ml-1.5 rounded bg-slate-100 px-1 py-0.5 text-[9px] font-semibold text-slate-600">
+                          {lo._subjectCode}
+                        </span>
+                      )}
+                      {' '}— {lo.description}
+                    </div>
+                  ))}
+                </div>
               </div>
-              {current.learningOutcomes.length > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#eef8f6] px-2.5 py-0.5 text-[11px] font-semibold text-[#0B7A75]">
-                  <Target size={12} /> {current.learningOutcomes.length} Learning Outcomes
-                </span>
-              )}
-            </div>
+            )}
 
-            {current.chapters.length === 0 ? (
+            {filteredChapters.length === 0 ? (
               <EmptyState
-                title="No Syllabus Chapters Published Yet"
-                description={`Chapters and topics for ${current.name} will appear here once added.`}
+                title={selectedSubjectId && current?.chapters.length === 0 ? 'No Syllabus Chapters Published Yet' : 'No Matching Chapters'}
+                description={
+                  selectedSubjectId && current?.chapters.length === 0
+                    ? `Chapters and topics for ${current.name} will appear here once added.`
+                    : chapterQuery.trim()
+                      ? 'Try clearing your chapter search.'
+                      : 'Chapters and topics will appear here once published.'
+                }
               />
             ) : (
-              <div className="space-y-2.5">
-                {current.chapters.map((ch) => {
+              <div className="space-y-2">
+                {filteredChapters.map((ch) => {
                   const isOpen = expandedChapters[ch.id] ?? false
-                  const chMaterials = current.materials.filter((m) => m.chapterId === ch.id).length
                   return (
                     <div key={ch.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-                      <button
-                        type="button"
-                        onClick={() => setExpandedChapters((p) => ({ ...p, [ch.id]: !isOpen }))}
-                        className="flex w-full flex-wrap items-center justify-between gap-2 bg-slate-50/80 px-4 py-3 text-left hover:bg-slate-100/70"
-                      >
-                        <div className="flex items-center gap-2.5">
+                      <div className="flex w-full flex-wrap items-center justify-between gap-2 bg-slate-50/80 px-3.5 py-2.5 hover:bg-slate-100/70">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedChapters((p) => ({ ...p, [ch.id]: !isOpen }))}
+                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                        >
                           <span className="text-slate-500">
                             {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                           </span>
-                          <span className="rounded bg-[#eef8f6] px-2 py-0.5 font-mono text-[11px] font-bold text-[#0B7A75]">
+                          {!selectedSubjectId && (
+                            <span className="shrink-0 rounded bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                              {ch._subjectName}
+                            </span>
+                          )}
+                          <span className="shrink-0 rounded bg-[#eef8f6] px-2 py-0.5 font-mono text-[11px] font-bold text-[#0B7A75]">
                             Ch {ch.displayOrder}
                           </span>
-                          <div>
-                            <div className="text-sm font-bold text-slate-900">{ch.title}</div>
-                            {ch.description && <div className="text-[11px] text-slate-500">{ch.description}</div>}
+                          <div className="min-w-0">
+                            <div className="truncate text-sm font-bold text-slate-900">{ch.title}</div>
+                            {ch.description && <div className="truncate text-[11px] text-slate-500">{ch.description}</div>}
                           </div>
-                        </div>
-                        <div className="flex items-center gap-2">
+                        </button>
+                        <div className="flex shrink-0 items-center gap-1.5">
                           <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">
                             {ch.topics.length} Topics
                           </span>
-                          <span className="rounded-full bg-[#eef8f6] px-2 py-0.5 text-[10px] font-semibold text-[#0B7A75]">
-                            {chMaterials} Materials
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigate(
+                                `/app/student/study-materials?subjectId=${encodeURIComponent(ch._subjectId)}&chapterId=${encodeURIComponent(ch.id)}`,
+                              )
+                            }
+                            className="rounded-full bg-[#eef8f6] px-2 py-0.5 text-[10px] font-semibold text-[#0B7A75] hover:bg-[#dff2ee]"
+                            title="View study materials for this chapter"
+                          >
+                            {ch._materialsCount} Materials
+                          </button>
                         </div>
-                      </button>
+                      </div>
 
                       {isOpen && (
                         <div className="divide-y divide-slate-100 border-t border-slate-200 bg-white px-5 py-2.5">
@@ -292,142 +609,177 @@ export function StudentMyLearningPage({ initialSection = 'all' }: { initialSecti
           )}
 
           {(initialSection === 'all' || initialSection === 'materials') && (
-          <div className="rounded-2xl border border-[#e5eeec] bg-white p-5 shadow-xs space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <span className="text-[10px] font-bold tracking-wider text-[#0B7A75] uppercase">
-                  CONTENT LIBRARY · {current.name}
-                </span>
-                <h2 className="font-[Manrope] text-base font-extrabold text-[#173f4a]">
+          <div className="overflow-hidden rounded-xl border border-[#e5eeec] bg-white p-2 shadow-xs space-y-2">
+            {initialSection === 'all' && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <h2 className="font-[Manrope] text-sm font-extrabold text-[#173f4a]">
                   Study Materials ({filteredMaterials.length})
                 </h2>
               </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative">
-                  <Search size={13} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
-                  <input
-                    value={q}
-                    onChange={(e) => {
-                      setQ(e.target.value)
-                      setMatPage(1)
-                    }}
-                    placeholder="Search title or code…"
-                    className="h-9 rounded-lg border border-slate-200 bg-white pr-3 pl-8 text-xs outline-none focus:border-[#0B7A75]"
-                  />
-                </div>
-                <div className="w-36">
-                  <SelectDropdown
-                    size="sm"
-                    value={langFilter}
-                    placeholder="All Languages"
-                    options={[
-                      { value: '', label: 'All Languages' },
-                      { value: 'en', label: 'English' },
-                      { value: 'or', label: 'Odia' },
-                      { value: 'hi', label: 'Hindi' },
-                    ]}
-                    onChange={(v) => {
-                      setLangFilter(v)
-                      setMatPage(1)
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
+            )}
 
             {filteredMaterials.length === 0 ? (
               <EmptyState
                 title="No Study Materials Found"
-                description={`No PDFs, videos, or notes match your filters for ${current.name}.`}
+                description={
+                  selectedSubjectId && current
+                    ? `No PDFs, videos, or notes match your filters for ${current.name}.`
+                    : 'No study materials match your current filters.'
+                }
               />
             ) : (
-              <>
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-                        <th className="px-3 py-2.5">Code</th>
-                        <th className="px-3 py-2.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSortBy('title')
-                              setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
-                            }}
-                            className="inline-flex items-center gap-1 hover:text-slate-900"
-                          >
-                            Material Title {sortBy === 'title' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
-                          </button>
-                        </th>
-                        <th className="px-3 py-2.5">Type &amp; Language</th>
-                        <th className="px-3 py-2.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSortBy('createdAt')
-                              setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
-                            }}
-                            className="inline-flex items-center gap-1 hover:text-slate-900"
-                          >
-                            Added {sortBy === 'createdAt' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
-                          </button>
-                        </th>
-                        <th className="px-3 py-2.5 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {pagedMaterials.map((mat) => (
-                        <tr key={mat.id} className="hover:bg-slate-50/70">
-                          <td className="whitespace-nowrap px-3 py-2.5">
-                            <span className="rounded bg-[#eef8f6] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0B7A75]">
-                              {mat.code}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <div className="flex items-center gap-2 font-semibold text-slate-900">
-                              <FileText size={14} className="shrink-0 text-[#0B7A75]" />
-                              <span>{mat.title}</span>
-                            </div>
-                            {mat.description && <div className="mt-0.5 text-[11px] text-slate-500">{mat.description}</div>}
-                          </td>
-                          <td className="px-3 py-2.5 text-slate-600">
-                            {mat.contentType?.name ?? 'Material'} · {mat.language.toUpperCase()}
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-2.5 text-slate-500">
-                            {new Date(mat.createdAt).toLocaleDateString()}
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-2.5 text-right">
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => void openMaterialPreview(mat)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                              >
-                                <Eye size={12} /> Preview
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+              <div className="space-y-2">
+                {materialGroups.map((grp) => {
+                  const autoOpen = materialGroups.length <= 2 || Boolean(q.trim()) || Boolean(chapterFilter)
+                  const isOpen = expandedMatGroups[grp.key] ?? autoOpen
+                  const counts: string[] = []
+                  const vidCount = grp.items.filter((x) => x._kind === 'VIDEO').length
+                  const pdfCount = grp.items.filter((x) => x._kind === 'PDF').length
+                  const audCount = grp.items.filter((x) => x._kind === 'AUDIO').length
+                  const imgCount = grp.items.filter((x) => x._kind === 'IMAGE').length
+                  const otherCount = grp.items.filter((x) => x._kind === 'OTHER').length
+                  if (vidCount) counts.push(`${vidCount} ${vidCount === 1 ? 'Video' : 'Videos'}`)
+                  if (pdfCount) counts.push(`${pdfCount} ${pdfCount === 1 ? 'PDF' : 'PDFs'}`)
+                  if (audCount) counts.push(`${audCount} Audio`)
+                  if (imgCount) counts.push(`${imgCount} ${imgCount === 1 ? 'Image' : 'Images'}`)
+                  if (otherCount) counts.push(`${otherCount} ${otherCount === 1 ? 'File' : 'Files'}`)
 
-                <div className="border-t border-slate-100 pt-3">
-                  <Pagination
-                    page={matPage}
-                    pageSize={matPageSize}
-                    total={filteredMaterials.length}
-                    pageSizeOptions={[6, 12, 24]}
-                    onPageChange={setMatPage}
-                    onPageSizeChange={(n) => {
-                      setMatPageSize(n)
-                      setMatPage(1)
-                    }}
-                  />
-                </div>
-              </>
+                  return (
+                    <div key={grp.key} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedMatGroups((p) => ({ ...p, [grp.key]: !isOpen }))}
+                        className="flex w-full flex-wrap items-center justify-between gap-2 bg-slate-50/80 px-3 py-2 text-left hover:bg-slate-100/70"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="text-slate-500">
+                            {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                          </span>
+                          <span className="truncate text-xs font-bold text-slate-900">
+                            {grp.subjectName}
+                            {grp.chapterLabel ? ` · ${grp.chapterLabel}` : ''}
+                          </span>
+                          <span className="hidden rounded bg-[#eef8f6] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#0B7A75] sm:inline-block">
+                            {grp.subjectCode}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {counts.map((c) => (
+                            <span
+                              key={c}
+                              className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200"
+                            >
+                              {c}
+                            </span>
+                          ))}
+                        </div>
+                      </button>
+
+                      {isOpen && (
+                        <div className="divide-y divide-slate-100 border-t border-slate-200">
+                          {grp.items.map((mat) => {
+                            const kindCls =
+                              mat._kind === 'VIDEO'
+                                ? 'bg-indigo-50 text-indigo-700 ring-indigo-200'
+                                : mat._kind === 'AUDIO'
+                                  ? 'bg-amber-50 text-amber-700 ring-amber-200'
+                                  : mat._kind === 'IMAGE'
+                                    ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
+                                    : 'bg-rose-50 text-rose-700 ring-rose-200'
+                            return (
+                              <div
+                                key={mat.id}
+                                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-slate-50/70"
+                              >
+                                <div className="flex min-w-0 flex-1 items-center gap-2">
+                                  <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ring-1 ${kindCls}`}>
+                                    {mat._kind === 'OTHER' ? 'FILE' : mat._kind}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="truncate font-semibold text-slate-900">{mat.title}</div>
+                                    {mat.description && (
+                                      <div className="truncate text-[11px] text-slate-500">{mat.description}</div>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-2">
+                                  {(mat._kind === 'VIDEO' || mat._kind === 'AUDIO') && mat.progress && (
+                                    mat.progress.lessonStatus === 'completed' || mat.progress.lessonStatus === 'passed' ? (
+                                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                                        <CheckCircle2 size={10} /> Completed
+                                      </span>
+                                    ) : mat.progress.lastPositionSec > 1 ? (
+                                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eef8f6] px-2 py-0.5 text-[10px] font-semibold text-[#0B7A75] ring-1 ring-[#b9ddd6]">
+                                        <span className="font-mono">{formatTimeMMSS(mat.progress.lastPositionSec)}</span>
+                                        <span>· {mat.progress.progressPct}%</span>
+                                      </span>
+                                    ) : null
+                                  )}
+                                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                                    {mat.language.toUpperCase()}
+                                  </span>
+                                  <span className="hidden text-[11px] text-slate-400 sm:inline">
+                                    {new Date(mat.createdAt).toLocaleDateString()}
+                                  </span>
+                                  {(() => {
+                                    const isMedia = mat._kind === 'VIDEO' || mat._kind === 'AUDIO'
+                                    const isCompleted =
+                                      isMedia &&
+                                      (mat.progress?.lessonStatus === 'completed' ||
+                                        mat.progress?.lessonStatus === 'passed')
+                                    const isInProgress =
+                                      isMedia &&
+                                      mat.progress?.lessonStatus === 'incomplete' &&
+                                      (mat.progress?.lastPositionSec ?? 0) > 1
+                                    const label =
+                                      mat._kind === 'VIDEO'
+                                        ? isInProgress
+                                          ? 'Resume'
+                                          : isCompleted
+                                            ? 'Rewatch'
+                                            : 'Watch'
+                                        : mat._kind === 'AUDIO'
+                                          ? isInProgress
+                                            ? 'Resume'
+                                            : isCompleted
+                                              ? 'Replay'
+                                              : 'Listen'
+                                          : mat._kind === 'IMAGE'
+                                            ? 'View'
+                                            : 'Read'
+                                    const icon =
+                                      mat._kind === 'VIDEO' ? (
+                                        <Play size={11} className="fill-current" />
+                                      ) : mat._kind === 'AUDIO' ? (
+                                        <Headphones size={12} />
+                                      ) : mat._kind === 'IMAGE' ? (
+                                        <Eye size={12} />
+                                      ) : (
+                                        <BookOpen size={12} />
+                                      )
+                                    const btnCls = isInProgress
+                                      ? 'border-[#0B7A75] bg-[#0B7A75] text-white hover:bg-[#096662]'
+                                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => void openMaterialPreview(mat)}
+                                        className={`inline-flex min-w-[82px] items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${btnCls}`}
+                                      >
+                                        {icon} {label}
+                                      </button>
+                                    )
+                                  })()}
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
             )}
           </div>
           )}
@@ -457,10 +809,15 @@ export function StudentMyLearningPage({ initialSection = 'all' }: { initialSecti
               <div className="flex-1 overflow-auto bg-slate-100 p-4">
                 {previewData.mimeType.startsWith('image/') ? (
                   <img src={previewData.url} alt={previewData.title} className="mx-auto max-h-full rounded-lg object-contain" />
-                ) : previewData.mimeType.startsWith('video/') ? (
-                  <video src={previewData.url} controls controlsList="nodownload" className="mx-auto max-h-full w-full rounded-lg" />
-                ) : previewData.mimeType.startsWith('audio/') ? (
-                  <audio src={previewData.url} controls controlsList="nodownload" className="mx-auto mt-12 w-full max-w-md" />
+                ) : previewData.mimeType.startsWith('video/') || previewData.mimeType.startsWith('audio/') ? (
+                  <ScormMediaPreview
+                    contentItemId={previewData.contentItemId}
+                    url={previewData.url}
+                    mimeType={previewData.mimeType}
+                    title={previewData.title}
+                    initialProgress={previewData.initialProgress}
+                    onProgressUpdate={handleMaterialProgressSaved}
+                  />
                 ) : (
                   <iframe src={`${previewData.url}#toolbar=0&navpanes=0`} title={previewData.title} className="h-full w-full rounded-lg border bg-white" />
                 )}

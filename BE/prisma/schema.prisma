@@ -2748,6 +2748,7 @@ model ContentItem {
   contentType      ContentType?             @relation(fields: [contentTypeId], references: [id], onDelete: SetNull)
   versions         ContentVersion[]
   learningOutcomes ContentLearningOutcome[]
+  progressRecords  ContentItemProgress[]
   updatedBy   String?
 
 
@@ -2979,4 +2980,35 @@ model StudentHomeworkHistory {
 
   @@index([homeworkId, userId, createdAt])
   @@index([submissionId, createdAt])
+}
+
+model ContentItemProgress {
+  id              String    @id @default(cuid())
+  contentItemId   String
+  userId          String
+  studentId       String?
+  scormVersion    String    @default("SCORM_1_2") // SCORM_1_2, SCORM_2004
+  lessonLocation  String    @default("") // cmi.core.lesson_location (seconds or timestamp bookmark)
+  lessonStatus    String    @default("not attempted") // not attempted, incomplete, completed, passed
+  suspendData     String    @default("") // cmi.suspend_data (JSON playback metadata)
+  scoreRaw        Float?
+  lastPositionSec Float     @default(0)
+  maxPositionSec  Float     @default(0)
+  durationSec     Float     @default(0)
+  progressPct     Int       @default(0)
+  sessionTimeSec  Int       @default(0)
+  totalTimeSec    Int       @default(0)
+  exitReason      String    @default("") // suspend, logout, ""
+  completedAt     DateTime?
+  lastAccessedAt  DateTime  @default(now())
+  createdBy       String?
+  updatedBy       String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  contentItem ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+
+  @@unique([contentItemId, userId])
+  @@index([userId, lessonStatus])
+  @@index([contentItemId])
 }
