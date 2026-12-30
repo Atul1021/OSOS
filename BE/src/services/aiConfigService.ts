@@ -1,5 +1,12 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync } from 'node:fs'
+import { readFile, writeFile } from 'node:fs/promises'
+import path from 'node:path'
 import { prisma } from '../lib/prisma.js'
+
+const TTS_CACHE_DIR = path.resolve('data', 'cache', 'tts')
+mkdirSync(TTS_CACHE_DIR, { recursive: true })
+const ttsMemoryCache = new Map<string, { buffer: Buffer; contentType: string; provider: string }>()
 
 export type AiProviderKey =
   | 'GEMINI'
@@ -399,6 +406,37 @@ export async function synthesizeTutorSpeech(
   const cleanText = text.replace(/[*_`#]+/g, '').trim().slice(0, 1500)
   if (!cleanText) return null
 
+  // Instant TTS cache (<10ms on repeat clicks, survives restarts via disk cache)
+  const cacheKey = createHash('sha256')
+    .update(`${runtime.provider}|${runtime.model}|${opts?.voiceGender ?? 'FEMALE'}|${opts?.speed ?? 0.95}|${cleanText}`)
+    .digest('hex')
+  const memHit = ttsMemoryCache.get(cacheKey)
+  if (memHit) return { ...memHit, provider: `${memHit.provider} (cached)` }
+  const diskAudioPath = path.join(TTS_CACHE_DIR, `${cacheKey}.bin`)
+  const diskMetaPath = path.join(TTS_CACHE_DIR, `${cacheKey}.json`)
+  if (existsSync(diskAudioPath) && existsSync(diskMetaPath)) {
+    try {
+      const [buffer, metaRaw] = await Promise.all([readFile(diskAudioPath), readFile(diskMetaPath, 'utf8')])
+      const meta = JSON.parse(metaRaw) as { contentType: string; provider: string }
+      const entry = { buffer, contentType: meta.contentType, provider: meta.provider }
+      ttsMemoryCache.set(cacheKey, entry)
+      return { ...entry, provider: `${meta.provider} (cached)` }
+    } catch {
+      // ignore corrupt cache file and re-synthesize
+    }
+  }
+
+  const saveAndReturn = (entry: { buffer: Buffer; contentType: string; provider: string }) => {
+    if (ttsMemoryCache.size > 100) {
+      const oldest = ttsMemoryCache.keys().next().value
+      if (oldest) ttsMemoryCache.delete(oldest)
+    }
+    ttsMemoryCache.set(cacheKey, entry)
+    void writeFile(diskAudioPath, entry.buffer).catch(() => undefined)
+    void writeFile(diskMetaPath, JSON.stringify({ contentType: entry.contentType, provider: entry.provider })).catch(() => undefined)
+    return entry
+  }
+
   if (runtime.provider === 'GEMINI') {
     const voiceName =
       runtime.systemPrompt?.trim() || (opts?.voiceGender === 'MALE' ? 'Charon' : 'Kore')
@@ -449,9 +487,9 @@ export async function synthesizeTutorSpeech(
       header.writeUInt16LE(16, 34)
       header.write('data', 36)
       header.writeUInt32LE(raw.length, 40)
-      return { buffer: Buffer.concat([header, raw]), contentType: 'audio/wav', provider: 'gemini-tts' }
+      return saveAndReturn({ buffer: Buffer.concat([header, raw]), contentType: 'audio/wav', provider: 'gemini-tts' })
     }
-    return { buffer: raw, contentType: inline.mimeType || 'audio/wav', provider: 'gemini-tts' }
+    return saveAndReturn({ buffer: raw, contentType: inline.mimeType || 'audio/wav', provider: 'gemini-tts' })
   }
 
   if (runtime.provider === 'ELEVENLABS') {
@@ -478,7 +516,7 @@ export async function synthesizeTutorSpeech(
     })
     if (!res.ok) return null
     const arr = await res.arrayBuffer()
-    return { buffer: Buffer.from(arr), contentType: 'audio/mpeg', provider: 'elevenlabs' }
+    return saveAndReturn({ buffer: Buffer.from(arr), contentType: 'audio/mpeg', provider: 'elevenlabs' })
   }
 
   if (runtime.provider === 'SARVAM') {
@@ -500,7 +538,7 @@ export async function synthesizeTutorSpeech(
     const data = (await res.json()) as { audios?: string[] }
     const b64 = data.audios?.[0]
     if (!b64) return null
-    return { buffer: Buffer.from(b64, 'base64'), contentType: 'audio/wav', provider: 'sarvam' }
+    return saveAndReturn({ buffer: Buffer.from(b64, 'base64'), contentType: 'audio/wav', provider: 'sarvam' })
   }
 
   if (runtime.provider === 'DEEPGRAM') {
@@ -515,7 +553,7 @@ export async function synthesizeTutorSpeech(
     })
     if (!res.ok) return null
     const arr = await res.arrayBuffer()
-    return { buffer: Buffer.from(arr), contentType: 'audio/mpeg', provider: 'deepgram' }
+    return saveAndReturn({ buffer: Buffer.from(arr), contentType: 'audio/mpeg', provider: 'deepgram' })
   }
 
   if (runtime.provider === 'OPENAI') {
@@ -535,7 +573,7 @@ export async function synthesizeTutorSpeech(
     })
     if (!res.ok) return null
     const arr = await res.arrayBuffer()
-    return { buffer: Buffer.from(arr), contentType: 'audio/mpeg', provider: 'openai' }
+    return saveAndReturn({ buffer: Buffer.from(arr), contentType: 'audio/mpeg', provider: 'openai' })
   }
 
   return null

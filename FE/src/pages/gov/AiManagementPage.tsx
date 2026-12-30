@@ -697,8 +697,10 @@ export function AiManagementPage() {
           </div>
         )}
       </div>
+        </>
+      )}
 
-      {/* Add / Edit Modal */}
+      {/* Add / Edit Modal (shared across AI Models & Keys + Voice Configuration tabs) */}
       {modalOpen &&
         createPortal(
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
@@ -861,8 +863,6 @@ export function AiManagementPage() {
           </div>,
           document.body,
         )}
-        </>
-      )}
     </div>
   )
 }

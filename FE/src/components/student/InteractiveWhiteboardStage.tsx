@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Gamepad2,
   HelpCircle,
+  Loader2,
   Pause,
   RotateCcw,
   Volume2,
@@ -36,10 +37,12 @@ export function InteractiveWhiteboardStage({
   const scenes = whiteboard.scenes?.length ? whiteboard.scenes : []
   const [sceneIdx, setSceneIdx] = useState(0)
   const [speaking, setSpeaking] = useState(false)
+  const [loadingAudio, setLoadingAudio] = useState(false)
   const [mouthLevel, setMouthLevel] = useState<number | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const audioCtxRef = useRef<AudioContext | null>(null)
   const rafRef = useRef<number | null>(null)
+  const prefetchedUrlsRef = useRef<Map<string, string>>(new Map())
   const [celebrating, setCelebrating] = useState(false)
   const [reaction, setReaction] = useState<TutorReaction>('idle')
   const [hideTutor, setHideTutor] = useState(false)
@@ -67,11 +70,11 @@ export function InteractiveWhiteboardStage({
     }
     if (audioRef.current) {
       audioRef.current.pause()
-      if (audioRef.current.src.startsWith('blob:')) URL.revokeObjectURL(audioRef.current.src)
       audioRef.current = null
     }
     if ('speechSynthesis' in window) window.speechSynthesis.cancel()
     setSpeaking(false)
+    setLoadingAudio(false)
     setMouthLevel(null)
   }
 
@@ -82,34 +85,82 @@ export function InteractiveWhiteboardStage({
     stopAllSpeech()
   }, [whiteboard.updatedAt, whiteboard.title, language])
 
-  useEffect(() => () => stopAllSpeech(), [])
+  useEffect(() => () => {
+    stopAllSpeech()
+    prefetchedUrlsRef.current.forEach((u) => URL.revokeObjectURL(u))
+    prefetchedUrlsRef.current.clear()
+  }, [])
 
   const activeScene = scenes[sceneIdx] ?? scenes[0]
+
+  // Silently pre-warm neural TTS audio in background so clicking Speak plays instantly
+  useEffect(() => {
+    const narration = activeScene?.narration?.trim()
+    if (!narration) return
+    const key = `${activeCharacter?.voiceGender ?? 'FEMALE'}|${activeCharacter?.voiceRate ?? 0.95}|${narration}`
+    if (prefetchedUrlsRef.current.has(key)) return
+    let alive = true
+    void tutorRequest('/api/ai/tutor/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: narration,
+        voiceGender: activeCharacter?.voiceGender ?? 'FEMALE',
+        speed: activeCharacter?.voiceRate ?? 0.95,
+      }),
+    })
+      .then(async (res) => {
+        if (!alive || !res.ok) return
+        const blob = await res.blob()
+        if (!alive) return
+        prefetchedUrlsRef.current.set(key, URL.createObjectURL(blob))
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [activeScene?.narration, activeCharacter?.voiceGender, activeCharacter?.voiceRate])
+
   if (!activeScene) return null
 
   const speakText = async (text: string) => {
-    if (speaking) {
+    if (speaking || loadingAudio) {
       stopAllSpeech()
       return
     }
     stopAllSpeech()
-    try {
-      const res = await tutorRequest('/api/ai/tutor/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text,
-          voiceGender: activeCharacter?.voiceGender ?? 'FEMALE',
-          speed: activeCharacter?.voiceRate ?? 0.95,
-        }),
-      })
-      if (!res.ok) {
-        const err = (await res.json().catch(() => null)) as { error?: string } | null
-        onReward?.(err?.error || 'No voice (TTS) service is configured in AI Management → Voice Configuration.')
+    const key = `${activeCharacter?.voiceGender ?? 'FEMALE'}|${activeCharacter?.voiceRate ?? 0.95}|${text.trim()}`
+    let url = prefetchedUrlsRef.current.get(key) ?? null
+    if (!url) {
+      setLoadingAudio(true)
+      try {
+        const res = await tutorRequest('/api/ai/tutor/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text,
+            voiceGender: activeCharacter?.voiceGender ?? 'FEMALE',
+            speed: activeCharacter?.voiceRate ?? 0.95,
+          }),
+        })
+        if (!res.ok) {
+          setLoadingAudio(false)
+          const err = (await res.json().catch(() => null)) as { error?: string } | null
+          onReward?.(err?.error || 'No voice (TTS) service is configured in AI Management → Voice Configuration.')
+          return
+        }
+        const blob = await res.blob()
+        url = URL.createObjectURL(blob)
+        prefetchedUrlsRef.current.set(key, url)
+      } catch {
+        setLoadingAudio(false)
+        onReward?.('Voice playback failed. Please verify your active TTS provider in AI Management.')
         return
       }
-      const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
+      setLoadingAudio(false)
+    }
+
+    try {
       const audio = new Audio(url)
       audioRef.current = audio
 
@@ -231,11 +282,19 @@ export function InteractiveWhiteboardStage({
             className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
               speaking
                 ? 'bg-[#087ea4] text-white'
-                : 'border border-[#dcebe6] bg-[#f4faf9] text-[#0B7A75] hover:bg-[#e5f5f1]'
+                : loadingAudio
+                  ? 'border border-[#dcebe6] bg-[#eef8f6] text-[#0B7A75]'
+                  : 'border border-[#dcebe6] bg-[#f4faf9] text-[#0B7A75] hover:bg-[#e5f5f1]'
             }`}
           >
-            {speaking ? <Pause size={12} /> : <Volume2 size={12} />}
-            {label(speaking ? 'pause' : 'speak')}
+            {speaking ? (
+              <Pause size={12} />
+            ) : loadingAudio ? (
+              <Loader2 size={12} className="animate-spin" />
+            ) : (
+              <Volume2 size={12} />
+            )}
+            {speaking ? label('pause') : loadingAudio ? 'Loading…' : label('speak')}
           </button>
         </div>
       </div>
