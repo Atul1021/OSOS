@@ -84,6 +84,13 @@
     max-height: min(calc(82vh / 1.28), 520px);
     width: min(calc(90vw / 1.28), 760px);
   }
+
+  /* Compensate for html { zoom: 1.28 } so all centered modals fit inside desktop viewports */
+  .fixed.inset-0.items-center.justify-center > form,
+  .fixed.inset-0.items-center.justify-center > div {
+    max-height: calc(90dvh / 1.28) !important;
+    max-width: calc(94vw / 1.28);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

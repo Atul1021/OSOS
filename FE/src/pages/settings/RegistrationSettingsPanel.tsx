@@ -89,11 +89,13 @@ const FORM_META: Record<
     },
   },
   ASSIGNMENT: {
-    label: 'Create Assignment Form',
-    title: 'Homework Assignment Form & Validation Rules',
-    subtitle: 'Configure field visibility, required rules, min/max limits, and validation messages for Assignments.',
+    label: 'Assignment Forms & Rules',
+    title: 'Homework Assignment, Submission & Evaluation Rules',
+    subtitle: 'Configure field visibility, mandatory rules, min/max limits, and validation messages across Assignment creation, Student submission, and Evaluation.',
     steps: {
-      1: 'Section 1 · Assignment Details',
+      1: 'Section 1 · Create Assignment Details',
+      2: 'Section 2 · Student Assignment Submission',
+      3: 'Section 3 · Teacher / Centre Evaluation',
     },
   },
 }

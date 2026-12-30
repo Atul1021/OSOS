@@ -387,25 +387,21 @@ export function ContentApprovalsPage() {
               {previewData.mimeType.startsWith('image/') || /\.(png|jpg|jpeg|webp|svg)$/i.test(previewData.fileName) ? (
                 <img src={previewData.url} alt={previewData.title} className="mx-auto max-h-[70vh] rounded-lg object-contain shadow" />
               ) : previewData.mimeType.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(previewData.fileName) ? (
-                <video src={previewData.url} controls className="mx-auto max-h-[70vh] w-full rounded-lg bg-black shadow" />
+                <video src={previewData.url} controls controlsList="nodownload" className="mx-auto max-h-[70vh] w-full rounded-lg bg-black shadow" />
               ) : previewData.mimeType.startsWith('audio/') || /\.(mp3|wav|ogg|m4a)$/i.test(previewData.fileName) ? (
                 <div className="mx-auto max-w-md rounded-xl bg-white p-6 text-center shadow">
                   <Music className="mx-auto mb-3 h-10 w-10 text-[#0B7A75]" />
-                  <audio src={previewData.url} controls className="w-full" />
+                  <audio src={previewData.url} controls controlsList="nodownload" className="w-full" />
                 </div>
               ) : previewData.mimeType === 'application/pdf' || previewData.fileName.toLowerCase().endsWith('.pdf') ? (
-                <iframe src={previewData.url} title={previewData.title} className="h-[72vh] w-full rounded-lg border bg-white" />
+                <iframe src={`${previewData.url}#toolbar=0&navpanes=0`} title={previewData.title} className="h-[72vh] w-full rounded-lg border bg-white" />
               ) : (
                 <div className="mx-auto max-w-md rounded-xl bg-white p-6 text-center shadow">
                   <FileText className="mx-auto mb-2 h-10 w-10 text-[#0B7A75]" />
                   <div className="text-sm font-bold text-slate-900">{previewData.fileName}</div>
-                  <a
-                    href={previewData.url}
-                    download={previewData.fileName}
-                    className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0B7A75] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096460]"
-                  >
-                    Download File
-                  </a>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Browser inline preview is unavailable for this document format.
+                  </p>
                 </div>
               )}
             </div>

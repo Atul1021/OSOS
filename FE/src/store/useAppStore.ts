@@ -46,6 +46,8 @@ interface AppState {
   setCommandOpen: (v: boolean) => void
   setModal: (m: string) => void
   notify: (msg: string) => void
+  pageHeaderCount: number | null
+  setPageHeaderCount: (count: number | null) => void
   clearToast: () => void
   markAllNotificationsRead: () => void
   toggleStudentQuest: (id: string) => void
@@ -186,6 +188,8 @@ export const useAppStore = create<AppState>((set) => ({
   setCommandOpen: (commandOpen) => set({ commandOpen }),
   setModal: (modal) => set({ modal }),
   notify: (toast) => set({ toast, modal: '' }),
+  pageHeaderCount: null,
+  setPageHeaderCount: (pageHeaderCount) => set({ pageHeaderCount }),
   clearToast: () => set({ toast: '' }),
   markAllNotificationsRead: () =>
     set({

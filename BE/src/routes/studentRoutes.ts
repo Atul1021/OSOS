@@ -1,8 +1,72 @@
-import { Router, type Request } from 'express'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync } from 'node:fs'
+import path from 'node:path'
+import { Router, type NextFunction, type Request, type Response } from 'express'
+import multer from 'multer'
 import { z } from 'zod'
 import { getCentreOfferedScope } from '../lib/centreScope.js'
 import { prisma } from '../lib/prisma.js'
 import { recordAuditEvent, requireAuth, requirePermission } from '../middleware/rbac.js'
+
+const assignmentUploadDir = path.resolve('data', 'uploads', 'assignments')
+mkdirSync(assignmentUploadDir, { recursive: true })
+
+const assignmentUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, assignmentUploadDir),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase()
+      cb(null, `${Date.now()}-${randomUUID()}${ext}`)
+    },
+  }),
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase()
+    const allowedExt = new Set(['.pdf', '.jpg', '.jpeg', '.png'])
+    const allowedMime = new Set(['application/pdf', 'image/jpeg', 'image/png'])
+    if (allowedExt.has(ext) && allowedMime.has(file.mimetype)) {
+      cb(null, true)
+    } else {
+      cb(new Error('Only PDF, JPG, and PNG files are allowed.'))
+    }
+  },
+})
+
+function handleAssignmentUpload(req: Request, res: Response, next: NextFunction): void {
+  const ct = req.headers['content-type'] ?? ''
+  if (!ct.includes('multipart/form-data')) {
+    next()
+    return
+  }
+  assignmentUpload.single('file')(req, res, (err: unknown) => {
+    if (err) {
+      const msg =
+        err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE'
+          ? 'File size must not exceed 10 MB.'
+          : err instanceof Error
+            ? err.message
+            : 'Invalid file upload'
+      res.status(400).json({ ok: false, error: msg })
+      return
+    }
+    next()
+  })
+}
+
+function requireAnyPermission(...permissionCodes: string[]) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const auth = req.auth
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'Authentication required' })
+      return
+    }
+    if (auth.roleCodes.includes('SUPER_ADMIN') || permissionCodes.some((code) => auth.permissions.has(code))) {
+      next()
+      return
+    }
+    res.status(403).json({ ok: false, error: `Missing required permission (${permissionCodes.join(' or ')})` })
+  }
+}
 
 export const studentRouter = Router()
 studentRouter.use(requireAuth)
@@ -141,6 +205,7 @@ studentRouter.get('/workspace', async (req, res) => {
         chapterId: true,
         topicId: true,
         fileName: true,
+        fileUrl: true,
         mimeType: true,
         fileSize: true,
         createdAt: true,
@@ -148,6 +213,33 @@ studentRouter.get('/workspace', async (req, res) => {
       },
     }),
   ])
+
+  const progressRows =
+    materials.length > 0
+      ? await prisma.contentItemProgress.findMany({
+          where: {
+            userId: req.auth!.userId,
+            contentItemId: { in: materials.map((m) => m.id) },
+          },
+          select: {
+            contentItemId: true,
+            scormVersion: true,
+            lessonLocation: true,
+            lessonStatus: true,
+            suspendData: true,
+            scoreRaw: true,
+            lastPositionSec: true,
+            maxPositionSec: true,
+            durationSec: true,
+            progressPct: true,
+            totalTimeSec: true,
+            exitReason: true,
+            completedAt: true,
+            lastAccessedAt: true,
+          },
+        })
+      : []
+  const progressByItemId = new Map(progressRows.map((p) => [p.contentItemId, p]))
 
   const groupedSubjects = subjects.map((subj) => ({
     id: subj.id,
@@ -157,7 +249,12 @@ studentRouter.get('/workspace', async (req, res) => {
     isCompulsory: ctx.compulsoryMap.get(subj.id) ?? false,
     chapters: chapters.filter((c) => c.subjectId === subj.id),
     learningOutcomes: outcomes.filter((lo) => lo.subjectId === subj.id),
-    materials: materials.filter((m) => m.subjectId === subj.id),
+    materials: materials
+      .filter((m) => m.subjectId === subj.id)
+      .map((m) => ({
+        ...m,
+        progress: progressByItemId.get(m.id) ?? null,
+      })),
   }))
 
   res.json({
@@ -174,6 +271,159 @@ studentRouter.get('/workspace', async (req, res) => {
     subjects: groupedSubjects,
   })
 })
+
+const scormProgressSchema = z.object({
+  scormVersion: z.enum(['SCORM_1_2', 'SCORM_2004']).optional(),
+  lessonLocation: z.string().max(255).optional(),
+  lessonStatus: z.enum(['not attempted', 'incomplete', 'completed', 'passed']).optional(),
+  suspendData: z.string().max(4096).optional(),
+  scoreRaw: z.number().min(0).max(100).nullable().optional(),
+  lastPositionSec: z.number().min(0).max(86400).optional(),
+  durationSec: z.number().min(0).max(86400).optional(),
+  progressPct: z.number().int().min(0).max(100).optional(),
+  addSessionTimeSec: z.number().int().min(0).max(3600).optional(),
+  exitReason: z.enum(['suspend', 'logout', '']).optional(),
+})
+
+const handleGetMaterialProgress = async (req: Request, res: Response) => {
+  const userId = req.auth!.userId
+  const contentItemId = String(req.params.itemId)
+  const record = await prisma.contentItemProgress.findUnique({
+    where: { contentItemId_userId: { contentItemId, userId } },
+  })
+  res.json({
+    ok: true,
+    contentItemId,
+    progress: record ?? {
+      contentItemId,
+      scormVersion: 'SCORM_1_2',
+      lessonLocation: '',
+      lessonStatus: 'not attempted',
+      suspendData: '',
+      scoreRaw: null,
+      lastPositionSec: 0,
+      maxPositionSec: 0,
+      durationSec: 0,
+      progressPct: 0,
+      totalTimeSec: 0,
+      exitReason: '',
+      completedAt: null,
+      lastAccessedAt: null,
+    },
+  })
+}
+
+const handleSaveMaterialProgress = async (req: Request, res: Response) => {
+  const userId = req.auth!.userId
+  const contentItemId = String(req.params.itemId)
+  const parsed = scormProgressSchema.safeParse(req.body ?? {})
+  if (!parsed.success) {
+    res.status(400).json({ ok: false, error: 'Invalid SCORM progress payload' })
+    return
+  }
+
+  const itemExists = await prisma.contentItem.findUnique({
+    where: { id: contentItemId },
+    select: { id: true },
+  })
+  if (!itemExists) {
+    res.status(404).json({ ok: false, error: 'Content item not found' })
+    return
+  }
+
+  const existing = await prisma.contentItemProgress.findUnique({
+    where: { contentItemId_userId: { contentItemId, userId } },
+  })
+  const ctx = await resolveStudentContext(req)
+  const data = parsed.data
+
+  const lastPositionSec = data.lastPositionSec ?? existing?.lastPositionSec ?? 0
+  const durationSec =
+    data.durationSec && data.durationSec > 0 ? data.durationSec : (existing?.durationSec ?? 0)
+  const maxPositionSec = Math.max(existing?.maxPositionSec ?? 0, lastPositionSec)
+
+  const computedPct =
+    durationSec > 0 ? Math.min(100, Math.round((maxPositionSec / durationSec) * 100)) : 0
+  const progressPct = Math.max(
+    existing?.progressPct ?? 0,
+    data.progressPct ?? 0,
+    computedPct,
+  )
+
+  const alreadyComplete =
+    existing?.lessonStatus === 'completed' || existing?.lessonStatus === 'passed'
+  const requestedComplete =
+    data.lessonStatus === 'completed' || data.lessonStatus === 'passed'
+  const nextStatus = alreadyComplete
+    ? existing!.lessonStatus
+    : requestedComplete || progressPct >= 90
+      ? 'completed'
+      : lastPositionSec > 0 || (data.addSessionTimeSec ?? 0) > 0 || data.lessonStatus === 'incomplete'
+        ? 'incomplete'
+        : (existing?.lessonStatus ?? 'not attempted')
+
+  const completedAt =
+    nextStatus === 'completed' || nextStatus === 'passed'
+      ? (existing?.completedAt ?? new Date())
+      : null
+
+  const lessonLocation =
+    data.lessonLocation !== undefined
+      ? data.lessonLocation
+      : String(Math.floor(lastPositionSec))
+
+  const nextTotalTimeSec = (existing?.totalTimeSec ?? 0) + (data.addSessionTimeSec ?? 0)
+  const nextSessionTimeSec = data.addSessionTimeSec ?? existing?.sessionTimeSec ?? 0
+
+  const saved = await prisma.contentItemProgress.upsert({
+    where: { contentItemId_userId: { contentItemId, userId } },
+    create: {
+      contentItemId,
+      userId,
+      studentId: ctx.studentCode || null,
+      scormVersion: data.scormVersion ?? 'SCORM_1_2',
+      lessonLocation,
+      lessonStatus: nextStatus,
+      suspendData: data.suspendData ?? '',
+      scoreRaw: data.scoreRaw ?? null,
+      lastPositionSec,
+      maxPositionSec,
+      durationSec,
+      progressPct: nextStatus === 'completed' && progressPct < 100 && durationSec > 0 && lastPositionSec >= durationSec - 1 ? 100 : progressPct,
+      sessionTimeSec: nextSessionTimeSec,
+      totalTimeSec: nextTotalTimeSec,
+      exitReason: data.exitReason ?? 'suspend',
+      completedAt,
+      lastAccessedAt: new Date(),
+      createdBy: userId,
+      updatedBy: userId,
+    },
+    update: {
+      studentId: ctx.studentCode || existing?.studentId || null,
+      scormVersion: data.scormVersion ?? existing?.scormVersion ?? 'SCORM_1_2',
+      lessonLocation,
+      lessonStatus: nextStatus,
+      suspendData: data.suspendData !== undefined ? data.suspendData : (existing?.suspendData ?? ''),
+      scoreRaw: data.scoreRaw !== undefined ? data.scoreRaw : (existing?.scoreRaw ?? null),
+      lastPositionSec,
+      maxPositionSec,
+      durationSec,
+      progressPct: nextStatus === 'completed' && progressPct < 100 && durationSec > 0 && lastPositionSec >= durationSec - 1 ? 100 : progressPct,
+      sessionTimeSec: nextSessionTimeSec,
+      totalTimeSec: nextTotalTimeSec,
+      exitReason: data.exitReason ?? existing?.exitReason ?? 'suspend',
+      completedAt,
+      lastAccessedAt: new Date(),
+      updatedBy: userId,
+    },
+  })
+
+  res.json({ ok: true, contentItemId, progress: saved })
+}
+
+studentRouter.get('/materials/:itemId/progress', handleGetMaterialProgress)
+studentRouter.put('/materials/:itemId/progress', handleSaveMaterialProgress)
+studentRouter.post('/materials/:itemId/progress', handleSaveMaterialProgress)
 
 studentRouter.get('/quizzes', async (req, res) => {
   const ctx = await resolveStudentContext(req)
@@ -215,6 +465,7 @@ studentRouter.get('/quizzes', async (req, res) => {
       subject: { select: { id: true, code: true, name: true } },
       grade: { select: { id: true, name: true } },
       chapter: { select: { id: true, title: true } },
+      school: { select: { id: true, name: true, udiseCode: true } },
       questions: { select: { id: true, marks: true } },
       attempts: {
         where: { userId: ctx.userId },
@@ -264,6 +515,7 @@ studentRouter.get('/quizzes/:id', async (req, res) => {
       subject: { select: { id: true, code: true, name: true } },
       grade: { select: { id: true, name: true } },
       chapter: { select: { id: true, title: true } },
+      school: { select: { id: true, name: true, udiseCode: true } },
       topic: { select: { id: true, title: true } },
       questions: {
         orderBy: [{ displayOrder: 'asc' }],
@@ -359,6 +611,7 @@ studentRouter.post('/quizzes/:id/attempt', async (req, res) => {
       quizId: quiz.id,
       userId: ctx.userId,
       studentId: ctx.studentId,
+      createdBy: ctx.userId,
       answers: parsed.data.answers,
       score,
       totalMarks,
@@ -410,28 +663,66 @@ studentRouter.get('/assignments', async (req, res) => {
       subject: { select: { id: true, code: true, name: true } },
       grade: { select: { id: true, name: true } },
       chapter: { select: { id: true, title: true } },
+      school: { select: { id: true, name: true, udiseCode: true } },
+      questions: {
+        orderBy: [{ displayOrder: 'asc' }],
+        select: {
+          id: true,
+          questionType: true,
+          displayOrder: true,
+          prompt: true,
+          options: true,
+          marks: true,
+        },
+      },
       submissions: {
         where: { userId: ctx.userId },
         take: 1,
+        include: {
+          history: {
+            orderBy: [{ createdAt: 'desc' }],
+          },
+        },
       },
     },
   })
 
+  const now = new Date()
   const mapped = allAssignments
     .map((hw) => {
       const submission = hw.submissions[0] ?? null
-      const submissionStatus = submission?.status ?? 'PENDING'
+      const dueExpired = Boolean(hw.dueDate && now > new Date(hw.dueDate))
+      const rawStatus = submission?.status ?? 'PENDING'
+      const submissionStatus =
+        (rawStatus === 'PENDING' || rawStatus === 'DRAFT' || rawStatus === 'REVISION_NEEDED') && dueExpired
+          ? 'DUE_EXPIRED'
+          : rawStatus
       return {
         id: hw.id,
         code: hw.code,
         title: hw.title,
+        description: hw.description,
         instructions: hw.instructions,
+        submissionMode: hw.submissionMode,
+        creationMode: hw.creationMode,
+        attachmentUrl: hw.attachmentUrl,
+        attachmentName: hw.attachmentName,
+        attachmentMime: hw.attachmentMime,
+        attachmentSize: hw.attachmentSize,
         grade: hw.grade,
         subject: hw.subject,
         chapter: hw.chapter,
+        school: hw.school,
         maxMarks: hw.maxMarks,
         dueDate: hw.dueDate,
-        submission,
+        dueExpired,
+        questions: hw.questions,
+        submission: submission
+          ? {
+              ...submission,
+              attachmentPath: undefined,
+            }
+          : null,
         submissionStatus,
       }
     })
@@ -445,43 +736,188 @@ studentRouter.get('/assignments', async (req, res) => {
   res.json({ ok: true, items, total, page, pageSize })
 })
 
-studentRouter.post('/assignments/:id/submit', async (req, res) => {
+studentRouter.post('/assignments/:id/submit', handleAssignmentUpload, async (req, res) => {
   const ctx = await resolveStudentContext(req)
-  const schema = z.object({
-    responseText: z.string().trim().min(3, 'Please write your answer or submission notes.').max(5000),
-    attachmentName: z.string().trim().max(240).optional(),
+  const hw = await prisma.studentHomework.findUnique({
+    where: { id: String(req.params.id) },
+    include: { questions: { orderBy: [{ displayOrder: 'asc' }] } },
   })
-  const parsed = schema.safeParse(req.body)
-  if (!parsed.success) {
-    res.status(400).json({ ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid submission' })
-    return
-  }
-
-  const hw = await prisma.studentHomework.findUnique({ where: { id: req.params.id } })
   if (!hw) {
     res.status(404).json({ ok: false, error: 'Assignment not found' })
     return
   }
 
+  if (hw.dueDate && new Date() > new Date(hw.dueDate)) {
+    res.status(400).json({ ok: false, error: 'Assignment due date has expired. Submissions are no longer accepted.' })
+    return
+  }
+
+  let parsedAnswers: unknown = undefined
+  if (typeof req.body.answers === 'string' && req.body.answers.trim()) {
+    try {
+      parsedAnswers = JSON.parse(req.body.answers)
+    } catch {
+      res.status(400).json({ ok: false, error: 'Invalid answers format' })
+      return
+    }
+  } else if (Array.isArray(req.body.answers)) {
+    parsedAnswers = req.body.answers
+  }
+
+  const schema = z.object({
+    action: z.enum(['DRAFT', 'SUBMIT']).default('SUBMIT'),
+    submissionMode: z.enum(['HANDWRITTEN', 'SYSTEM']).default('HANDWRITTEN'),
+    responseText: z.string().trim().max(5000).optional().default(''),
+  })
+  const parsed = schema.safeParse({
+    action: req.body.action,
+    submissionMode: req.body.submissionMode,
+    responseText: req.body.responseText,
+  })
+  if (!parsed.success) {
+    res.status(400).json({ ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid submission' })
+    return
+  }
+
+  const { action, submissionMode, responseText } = parsed.data
+  if (hw.submissionMode !== 'BOTH' && hw.submissionMode !== submissionMode) {
+    res.status(400).json({ ok: false, error: `This assignment only accepts ${hw.submissionMode} submissions.` })
+    return
+  }
+
+  const existing = await prisma.studentHomeworkSubmission.findUnique({
+    where: { homeworkId_userId: { homeworkId: hw.id, userId: ctx.userId } },
+  })
+  if (existing && (existing.status === 'SUBMITTED' || existing.status === 'EVALUATED')) {
+    res.status(400).json({ ok: false, error: 'This assignment has already been submitted.' })
+    return
+  }
+
+  const uploadedFile = req.file
+  const finalAttachmentPath = uploadedFile?.path ?? existing?.attachmentPath ?? null
+  const finalAttachmentName = uploadedFile?.originalname ?? existing?.attachmentName ?? null
+  const finalAttachmentMime = uploadedFile?.mimetype ?? existing?.attachmentMime ?? null
+  const finalAttachmentSize = uploadedFile?.size ?? existing?.attachmentSize ?? null
+
+  if (action === 'SUBMIT') {
+    if (submissionMode === 'HANDWRITTEN' && !finalAttachmentPath) {
+      res.status(400).json({ ok: false, error: 'Please upload a scanned assignment file (PDF, JPG, or PNG).' })
+      return
+    }
+    if (submissionMode === 'SYSTEM') {
+      if (hw.questions.length > 0) {
+        const ansArr = Array.isArray(parsedAnswers) ? parsedAnswers : []
+        const hasAny = ansArr.some((a) =>
+          Array.isArray(a) ? a.length > 0 : typeof a === 'number' ? a >= 0 : typeof a === 'string' && a.trim().length > 0,
+        )
+        if (!hasAny) {
+          res.status(400).json({ ok: false, error: 'Please answer at least one question before submitting.' })
+          return
+        }
+      } else if (responseText.trim().length < 3) {
+        res.status(400).json({ ok: false, error: 'Please write your assignment response before submitting.' })
+        return
+      }
+    }
+  }
+
+  const nextStatus = action === 'DRAFT' ? 'DRAFT' : 'SUBMITTED'
+  const now = new Date()
   const submission = await prisma.studentHomeworkSubmission.upsert({
     where: { homeworkId_userId: { homeworkId: hw.id, userId: ctx.userId } },
     update: {
-      responseText: parsed.data.responseText,
-      attachmentName: parsed.data.attachmentName ?? null,
-      status: 'SUBMITTED',
-      submittedAt: new Date(),
+      submissionMode,
+      responseText,
+      answers: parsedAnswers !== undefined ? (parsedAnswers as object) : existing?.answers ?? undefined,
+      attachmentPath: finalAttachmentPath,
+      attachmentName: finalAttachmentName,
+      attachmentMime: finalAttachmentMime,
+      attachmentSize: finalAttachmentSize,
+      status: nextStatus,
+      draftSavedAt: action === 'DRAFT' ? now : existing?.draftSavedAt ?? null,
+      submittedAt: action === 'SUBMIT' ? now : existing?.submittedAt ?? now,
+      updatedBy: ctx.userId,
     },
     create: {
       homeworkId: hw.id,
       userId: ctx.userId,
       studentId: ctx.studentId,
-      responseText: parsed.data.responseText,
-      attachmentName: parsed.data.attachmentName ?? null,
-      status: 'SUBMITTED',
+      submissionMode,
+      responseText,
+      answers: parsedAnswers !== undefined ? (parsedAnswers as object) : undefined,
+      attachmentPath: finalAttachmentPath,
+      attachmentName: finalAttachmentName,
+      attachmentMime: finalAttachmentMime,
+      attachmentSize: finalAttachmentSize,
+      status: nextStatus,
+      draftSavedAt: action === 'DRAFT' ? now : null,
+      submittedAt: now,
+      createdBy: ctx.userId,
+      updatedBy: ctx.userId,
     },
   })
 
-  res.status(201).json({ ok: true, submission })
+  const attachmentUrl = finalAttachmentPath ? `/api/student/assignments/submissions/${submission.id}/file` : null
+  if (attachmentUrl && submission.attachmentUrl !== attachmentUrl) {
+    await prisma.studentHomeworkSubmission.update({
+      where: { id: submission.id },
+      data: { attachmentUrl },
+    })
+    submission.attachmentUrl = attachmentUrl
+  }
+
+  await prisma.studentHomeworkHistory.create({
+    data: {
+      homeworkId: hw.id,
+      submissionId: submission.id,
+      userId: ctx.userId,
+      studentId: ctx.studentId,
+      action: action === 'DRAFT' ? 'DRAFT_SAVED' : 'SUBMITTED',
+      status: nextStatus,
+      actorUserId: ctx.userId,
+      actorRole: 'STUDENT',
+      note:
+        action === 'DRAFT'
+          ? `Saved ${submissionMode.toLowerCase()} draft`
+          : `Submitted ${submissionMode.toLowerCase()} assignment${finalAttachmentName ? ` (${finalAttachmentName})` : ''}`,
+    },
+  })
+
+  res.status(201).json({
+    ok: true,
+    submission: { ...submission, attachmentPath: undefined },
+  })
+})
+
+studentRouter.get('/assignments/submissions/:submissionId/file', async (req, res) => {
+  const submission = await prisma.studentHomeworkSubmission.findUnique({
+    where: { id: String(req.params.submissionId) },
+  })
+  if (!submission || !submission.attachmentPath) {
+    res.status(404).json({ ok: false, error: 'Attachment not found' })
+    return
+  }
+  const auth = req.auth!
+  const isOwner = submission.userId === auth.userId
+  const isStaff =
+    auth.roleCodes.includes('SUPER_ADMIN') ||
+    auth.permissions.has('enrolment:view') ||
+    auth.permissions.has('assessments:manage') ||
+    auth.permissions.has('assessments:view')
+  if (!isOwner && !isStaff) {
+    res.status(403).json({ ok: false, error: 'Access denied' })
+    return
+  }
+  if (!existsSync(submission.attachmentPath)) {
+    res.status(404).json({ ok: false, error: 'Stored file not found on server' })
+    return
+  }
+  res.setHeader('Content-Type', submission.attachmentMime || 'application/octet-stream')
+  res.setHeader(
+    'Content-Disposition',
+    `inline; filename="${(submission.attachmentName || 'assignment').replace(/"/g, '')}"`,
+  )
+  res.sendFile(path.resolve(submission.attachmentPath))
 })
 
 studentRouter.get('/progress', async (req, res) => {
@@ -808,6 +1244,7 @@ studentRouter.post('/manage/quizzes', requirePermission('enrolment:create'), asy
             chapterId: parsed.data.chapterId || null,
             topicId: parsed.data.topicId || null,
             createdBy: req.auth!.userId,
+            updatedBy: req.auth!.userId,
             versions: {
               create: {
                 versionNumber: 1,
@@ -818,12 +1255,16 @@ studentRouter.post('/manage/quizzes', requirePermission('enrolment:create'), asy
                 correctIndices: isMulti ? q.correctIndices : undefined,
                 expectedAnswer: isText ? q.expectedAnswer || null : null,
                 explanation: q.explanation || null,
+                createdBy: req.auth!.userId,
+                updatedBy: req.auth!.userId,
                 options: isText
                   ? undefined
                   : {
                       create: q.options.map((label, idx) => ({
                         label,
                         isCorrect: isMulti ? q.correctIndices.includes(idx) : idx === q.correctIndex,
+                        createdBy: req.auth!.userId,
+                        updatedBy: req.auth!.userId,
                       })),
                     },
               },
@@ -871,6 +1312,7 @@ studentRouter.post('/manage/quizzes', requirePermission('enrolment:create'), asy
       dueDate: parsed.data.dueDate ? new Date(parsed.data.dueDate) : null,
       status: parsed.data.status,
       createdBy: req.auth!.userId,
+      updatedBy: req.auth!.userId,
       questions: {
         create: allQuestions.map((q, idx) => ({
           sourceQuestionId: q.sourceQuestionId,
@@ -883,6 +1325,8 @@ studentRouter.post('/manage/quizzes', requirePermission('enrolment:create'), asy
           expectedAnswer: q.expectedAnswer,
           marks: q.marks,
           explanation: q.explanation,
+          createdBy: req.auth!.userId,
+          updatedBy: req.auth!.userId,
         })),
       },
     },
@@ -973,6 +1417,7 @@ studentRouter.post('/manage/question-banks', requirePermission('enrolment:create
       gradeId: parsed.data.gradeId || null,
       subjectId: parsed.data.subjectId || null,
       createdBy: req.auth!.userId,
+      updatedBy: req.auth!.userId,
     },
     include: {
       grade: { select: { id: true, name: true, code: true } },
@@ -994,7 +1439,10 @@ studentRouter.post('/manage/question-banks', requirePermission('enrolment:create
 
 studentRouter.delete('/manage/question-banks/:id', requirePermission('enrolment:delete'), async (req, res) => {
   const id = String(req.params.id)
-  await prisma.questionBank.update({ where: { id }, data: { status: 'ARCHIVED' } })
+  await prisma.questionBank.update({
+    where: { id },
+    data: { status: 'ARCHIVED', updatedBy: req.auth!.userId },
+  })
   await recordAuditEvent({
     req,
     action: 'ARCHIVE_QUESTION_BANK',
@@ -1084,6 +1532,7 @@ studentRouter.get('/manage/questions', requirePermission('enrolment:view'), asyn
       stem: ver?.stem ?? '',
       difficulty: ver?.difficulty ?? 'MEDIUM',
       marks: ver?.marks ?? 1,
+      hint: ver?.hint ?? '',
       explanation: ver?.explanation ?? '',
       options,
       correctIndex,
@@ -1099,7 +1548,7 @@ studentRouter.get('/manage/questions', requirePermission('enrolment:view'), asyn
 
 studentRouter.post('/manage/questions', requirePermission('enrolment:create'), async (req, res) => {
   const schema = z.object({
-    questionBankId: z.string().min(1),
+    questionBankId: z.string().optional().nullable(),
     gradeId: z.string().optional().nullable(),
     subjectId: z.string().optional().nullable(),
     chapterId: z.string().optional().nullable(),
@@ -1108,6 +1557,7 @@ studentRouter.post('/manage/questions', requirePermission('enrolment:create'), a
     stem: z.string().trim().min(3).max(500),
     difficulty: z.enum(['EASY', 'MEDIUM', 'HARD']).default('MEDIUM'),
     marks: z.number().int().min(1).max(20).default(1),
+    hint: z.string().trim().max(400).optional(),
     explanation: z.string().trim().max(400).optional(),
     options: z.array(z.string().trim().min(1).max(200)).max(6).default([]),
     correctIndex: z.number().int().min(0).max(5).default(0),
@@ -1120,13 +1570,60 @@ studentRouter.post('/manage/questions', requirePermission('enrolment:create'), a
     return
   }
 
-  const parentBank = await prisma.questionBank.findUnique({
-    where: { id: parsed.data.questionBankId },
-    select: { subjectId: true, gradeId: true },
-  })
-  if (!parentBank) {
-    res.status(404).json({ ok: false, error: 'Question bank not found' })
-    return
+  let resolvedBankId = parsed.data.questionBankId || ''
+  let parentBank: { subjectId: string | null; gradeId: string | null } | null = null
+
+  if (resolvedBankId) {
+    parentBank = await prisma.questionBank.findUnique({
+      where: { id: resolvedBankId },
+      select: { subjectId: true, gradeId: true },
+    })
+    if (!parentBank) {
+      res.status(404).json({ ok: false, error: 'Question bank not found' })
+      return
+    }
+  } else {
+    if (!parsed.data.subjectId) {
+      res.status(400).json({ ok: false, error: 'Please select a Subject (or a Question Bank).' })
+      return
+    }
+    const existingBank = await prisma.questionBank.findFirst({
+      where: {
+        status: 'ACTIVE',
+        subjectId: parsed.data.subjectId,
+        ...(parsed.data.gradeId ? { gradeId: parsed.data.gradeId } : {}),
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, subjectId: true, gradeId: true },
+    })
+    if (existingBank) {
+      resolvedBankId = existingBank.id
+      parentBank = { subjectId: existingBank.subjectId, gradeId: existingBank.gradeId }
+    } else {
+      const [subj, gr] = await Promise.all([
+        prisma.subject.findUnique({ where: { id: parsed.data.subjectId }, select: { name: true, code: true } }),
+        parsed.data.gradeId
+          ? prisma.grade.findUnique({ where: { id: parsed.data.gradeId }, select: { name: true } })
+          : Promise.resolve(null),
+      ])
+      const bankTitle = `${gr?.name ? `${gr.name} — ` : ''}${subj?.name ?? 'Subject'} Question Bank`
+      const codeSuffix = `${Date.now().toString(36).slice(-5).toUpperCase()}`
+      const autoBank = await prisma.questionBank.create({
+        data: {
+          code: `QB-${(subj?.code ?? 'GEN').replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toUpperCase()}-${codeSuffix}`,
+          title: bankTitle,
+          description: 'Auto-created default question bank for this subject.',
+          gradeId: parsed.data.gradeId || null,
+          subjectId: parsed.data.subjectId,
+          status: 'ACTIVE',
+          createdBy: req.auth!.userId,
+          updatedBy: req.auth!.userId,
+        },
+        select: { id: true, subjectId: true, gradeId: true },
+      })
+      resolvedBankId = autoBank.id
+      parentBank = { subjectId: autoBank.subjectId, gradeId: autoBank.gradeId }
+    }
   }
 
   const normType =
@@ -1140,13 +1637,14 @@ studentRouter.post('/manage/questions', requirePermission('enrolment:create'), a
 
   const created = await prisma.question.create({
     data: {
-      questionBankId: parsed.data.questionBankId,
+      questionBankId: resolvedBankId,
       questionType: normType,
       gradeId: parsed.data.gradeId || parentBank.gradeId || null,
       subjectId: parsed.data.subjectId || parentBank.subjectId || null,
       chapterId: parsed.data.chapterId || null,
       topicId: parsed.data.topicId || null,
       createdBy: req.auth!.userId,
+      updatedBy: req.auth!.userId,
       versions: {
         create: {
           versionNumber: 1,
@@ -1156,13 +1654,18 @@ studentRouter.post('/manage/questions', requirePermission('enrolment:create'), a
           marks: parsed.data.marks,
           correctIndices: isMulti ? parsed.data.correctIndices : undefined,
           expectedAnswer: isText ? parsed.data.expectedAnswer || null : null,
+          hint: parsed.data.hint || null,
           explanation: parsed.data.explanation || null,
+          createdBy: req.auth!.userId,
+          updatedBy: req.auth!.userId,
           options: isText
             ? undefined
             : {
                 create: parsed.data.options.map((label, idx) => ({
                   label,
                   isCorrect: isMulti ? parsed.data.correctIndices.includes(idx) : idx === parsed.data.correctIndex,
+                  createdBy: req.auth!.userId,
+                  updatedBy: req.auth!.userId,
                 })),
               },
         },
@@ -1201,6 +1704,7 @@ studentRouter.patch('/manage/questions/:id', requirePermission('enrolment:edit')
     stem: z.string().trim().min(3).max(500),
     difficulty: z.enum(['EASY', 'MEDIUM', 'HARD']).default('MEDIUM'),
     marks: z.number().int().min(1).max(20).default(1),
+    hint: z.string().trim().max(400).optional(),
     explanation: z.string().trim().max(400).optional(),
     options: z.array(z.string().trim().min(1).max(200)).max(6).default([]),
     correctIndex: z.number().int().min(0).max(5).default(0),
@@ -1235,6 +1739,7 @@ studentRouter.patch('/manage/questions/:id', requirePermission('enrolment:edit')
       subjectId: parsed.data.subjectId !== undefined ? parsed.data.subjectId || null : existing.subjectId,
       chapterId: parsed.data.chapterId !== undefined ? parsed.data.chapterId || null : existing.chapterId,
       topicId: parsed.data.topicId !== undefined ? parsed.data.topicId || null : existing.topicId,
+      updatedBy: req.auth!.userId,
       versions: {
         create: {
           versionNumber: nextVer,
@@ -1244,13 +1749,18 @@ studentRouter.patch('/manage/questions/:id', requirePermission('enrolment:edit')
           marks: parsed.data.marks,
           correctIndices: isMulti ? parsed.data.correctIndices : undefined,
           expectedAnswer: isText ? parsed.data.expectedAnswer || null : null,
+          hint: parsed.data.hint || null,
           explanation: parsed.data.explanation || null,
+          createdBy: req.auth!.userId,
+          updatedBy: req.auth!.userId,
           options: isText
             ? undefined
             : {
                 create: parsed.data.options.map((label, idx) => ({
                   label,
                   isCorrect: isMulti ? parsed.data.correctIndices.includes(idx) : idx === parsed.data.correctIndex,
+                  createdBy: req.auth!.userId,
+                  updatedBy: req.auth!.userId,
                 })),
               },
         },
@@ -1279,7 +1789,10 @@ studentRouter.patch('/manage/questions/:id', requirePermission('enrolment:edit')
 
 studentRouter.delete('/manage/questions/:id', requirePermission('enrolment:delete'), async (req, res) => {
   const id = String(req.params.id)
-  await prisma.question.update({ where: { id }, data: { status: 'ARCHIVED' } })
+  await prisma.question.update({
+    where: { id },
+    data: { status: 'ARCHIVED', updatedBy: req.auth!.userId },
+  })
   await recordAuditEvent({
     req,
     action: 'ARCHIVE_QUESTION',
@@ -1289,11 +1802,39 @@ studentRouter.delete('/manage/questions/:id', requirePermission('enrolment:delet
   res.json({ ok: true })
 })
 
-studentRouter.get('/manage/assignments', requirePermission('enrolment:view'), async (req, res) => {
+studentRouter.get(
+  '/manage/centres',
+  requireAnyPermission('enrolment:view', 'assessments:manage', 'assessments:view'),
+  async (req, res) => {
+    const centreScope = await getCentreOfferedScope(req)
+    const items = await prisma.school.findMany({
+      where: {
+        status: 'ACTIVE',
+        ...(centreScope.isCentreScoped && centreScope.schoolId ? { id: centreScope.schoolId } : {}),
+      },
+      orderBy: [{ name: 'asc' }],
+      select: { id: true, name: true, udiseCode: true },
+      take: 500,
+    })
+    res.json({
+      ok: true,
+      items,
+      isCentreScoped: centreScope.isCentreScoped,
+      mySchoolId: centreScope.schoolId,
+    })
+  },
+)
+
+studentRouter.get(
+  '/manage/assignments',
+  requireAnyPermission('enrolment:view', 'assessments:manage', 'assessments:view'),
+  async (req, res) => {
   const centreScope = await getCentreOfferedScope(req)
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
   const gradeId = typeof req.query.gradeId === 'string' ? req.query.gradeId : ''
   const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId : ''
+  const schoolId = typeof req.query.schoolId === 'string' ? req.query.schoolId : ''
+  const submissionMode = typeof req.query.submissionMode === 'string' ? req.query.submissionMode : ''
   const status = typeof req.query.status === 'string' ? req.query.status : ''
   const page = Math.max(1, Number(req.query.page) || 1)
   const pageSize = Math.min(50, Math.max(1, Number(req.query.pageSize) || 10))
@@ -1301,11 +1842,14 @@ studentRouter.get('/manage/assignments', requirePermission('enrolment:view'), as
   const where = {
     ...(gradeId ? { gradeId } : {}),
     ...(subjectId ? { subjectId } : {}),
+    ...(schoolId === 'STATEWIDE' ? { schoolId: null } : schoolId ? { schoolId } : {}),
+    ...(submissionMode ? { submissionMode } : {}),
     ...(status ? { status } : {}),
     ...(centreScope.isCentreScoped
       ? {
           ...(centreScope.offeredGradeIds.length > 0 ? { gradeId: { in: centreScope.offeredGradeIds } } : {}),
           ...(centreScope.offeredSubjectIds.length > 0 ? { subjectId: { in: centreScope.offeredSubjectIds } } : {}),
+          ...(centreScope.schoolId ? { OR: [{ schoolId: null }, { schoolId: centreScope.schoolId }] } : {}),
         }
       : {}),
     ...(q
@@ -1329,6 +1873,8 @@ studentRouter.get('/manage/assignments', requirePermission('enrolment:view'), as
         grade: { select: { id: true, name: true, code: true } },
         subject: { select: { id: true, name: true, code: true } },
         chapter: { select: { id: true, title: true } },
+        school: { select: { id: true, name: true, udiseCode: true } },
+        questions: { orderBy: [{ displayOrder: 'asc' }] },
         _count: { select: { submissions: true } },
       },
     }),
@@ -1337,44 +1883,135 @@ studentRouter.get('/manage/assignments', requirePermission('enrolment:view'), as
   res.json({ ok: true, items, total, page, pageSize })
 })
 
-studentRouter.post('/manage/assignments', requirePermission('enrolment:create'), async (req, res) => {
-  const schema = z.object({
-    title: z.string().trim().min(3).max(160),
-    instructions: z.string().trim().max(1500).optional(),
-    gradeId: z.string().min(1),
-    subjectId: z.string().min(1),
-    chapterId: z.string().optional().nullable(),
-    maxMarks: z.number().int().min(1).max(100).default(10),
-    dueDate: z.string().optional().nullable(),
-    status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).default('PUBLISHED'),
+studentRouter.get('/assignments/:id/file', async (req, res) => {
+  const hw = await prisma.studentHomework.findUnique({
+    where: { id: String(req.params.id) },
+    select: { id: true, attachmentPath: true, attachmentMime: true, attachmentName: true },
   })
-  const parsed = schema.safeParse(req.body)
-  if (!parsed.success) {
-    res.status(400).json({ ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid assignment payload' })
+  if (!hw || !hw.attachmentPath) {
+    res.status(404).json({ ok: false, error: 'Assignment file not found' })
     return
   }
+  const absPath = path.resolve(hw.attachmentPath)
+  if (!absPath.startsWith(assignmentUploadDir)) {
+    res.status(403).json({ ok: false, error: 'Access denied' })
+    return
+  }
+  res.setHeader('Content-Type', hw.attachmentMime || 'application/octet-stream')
+  res.setHeader('Content-Disposition', `inline; filename="${(hw.attachmentName || 'assignment').replace(/"/g, '')}"`)
+  res.sendFile(absPath)
+})
 
-  const centreScope = await getCentreOfferedScope(req)
-  const code = `HW-${Date.now().toString(36).toUpperCase()}`
-  const created = await prisma.studentHomework.create({
-    data: {
-      code,
-      title: parsed.data.title,
-      instructions: parsed.data.instructions || null,
-      gradeId: parsed.data.gradeId,
-      subjectId: parsed.data.subjectId,
-      chapterId: parsed.data.chapterId || null,
-      schoolId: centreScope.isCentreScoped ? centreScope.schoolId : null,
-      maxMarks: parsed.data.maxMarks,
-      dueDate: parsed.data.dueDate ? new Date(parsed.data.dueDate) : null,
-      status: parsed.data.status,
-      createdBy: req.auth!.userId,
-    },
-    include: {
-      grade: { select: { id: true, name: true, code: true } },
-      subject: { select: { id: true, name: true, code: true } },
-    },
-  })
+studentRouter.post(
+  '/manage/assignments',
+  requireAnyPermission('enrolment:create', 'assessments:create', 'assessments:manage'),
+  handleAssignmentUpload,
+  async (req, res) => {
+    const questionSchema = z.object({
+      questionType: z.enum(['SINGLE_CHOICE', 'MULTI_CHOICE', 'TEXT']).default('TEXT'),
+      prompt: z.string().trim().min(3).max(500),
+      options: z.array(z.string().trim().min(1).max(200)).max(6).default([]),
+      correctIndex: z.number().int().min(0).max(5).default(0),
+      correctIndices: z.array(z.number().int().min(0).max(5)).default([]),
+      expectedAnswer: z.string().trim().max(400).optional().nullable(),
+      marks: z.coerce.number().int().min(1).max(20).default(1),
+    })
+
+    let rawQuestions: unknown = req.body.questions
+    if (typeof rawQuestions === 'string' && rawQuestions.trim()) {
+      try {
+        rawQuestions = JSON.parse(rawQuestions)
+      } catch {
+        res.status(400).json({ ok: false, error: 'Invalid questions JSON' })
+        return
+      }
+    } else if (!Array.isArray(rawQuestions)) {
+      rawQuestions = []
+    }
+
+    const schema = z.object({
+      title: z.string().trim().min(3).max(160),
+      description: z.string().trim().max(1000).optional(),
+      instructions: z.string().trim().max(1500).optional(),
+      submissionMode: z.enum(['HANDWRITTEN', 'SYSTEM', 'BOTH']).default('BOTH'),
+      creationMode: z.enum(['MANUAL', 'UPLOAD']).default('MANUAL'),
+      gradeId: z.string().min(1),
+      subjectId: z.string().min(1),
+      chapterId: z.string().optional().nullable(),
+      schoolId: z.string().optional().nullable(),
+      maxMarks: z.coerce.number().int().min(1).max(500).default(10),
+      dueDate: z.string().optional().nullable(),
+      status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).default('PUBLISHED'),
+      questions: z.array(questionSchema).default([]),
+    })
+    const parsed = schema.safeParse({
+      ...req.body,
+      questions: rawQuestions,
+    })
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid assignment payload' })
+      return
+    }
+
+    const uploadedFile = req.file
+    if (parsed.data.creationMode === 'UPLOAD' && !uploadedFile) {
+      res.status(400).json({ ok: false, error: 'Please upload an assignment file (PDF, JPG, or PNG).' })
+      return
+    }
+
+    const computedMaxMarks =
+      parsed.data.creationMode === 'MANUAL' && parsed.data.questions.length > 0
+        ? parsed.data.questions.reduce((sum, q) => sum + (q.marks || 1), 0)
+        : parsed.data.maxMarks
+
+    const centreScope = await getCentreOfferedScope(req)
+    const code = `HW-${Date.now().toString(36).toUpperCase()}`
+    const created = await prisma.studentHomework.create({
+      data: {
+        code,
+        title: parsed.data.title,
+        description: parsed.data.description || null,
+        instructions: parsed.data.instructions || null,
+        submissionMode: parsed.data.submissionMode,
+        creationMode: parsed.data.creationMode,
+        attachmentPath: uploadedFile?.path ?? null,
+        attachmentName: uploadedFile?.originalname ?? null,
+        attachmentMime: uploadedFile?.mimetype ?? null,
+        attachmentSize: uploadedFile?.size ?? null,
+        gradeId: parsed.data.gradeId,
+        subjectId: parsed.data.subjectId,
+        chapterId: parsed.data.chapterId || null,
+        schoolId: centreScope.isCentreScoped ? centreScope.schoolId : parsed.data.schoolId || null,
+        maxMarks: computedMaxMarks,
+        dueDate: parsed.data.dueDate ? new Date(parsed.data.dueDate) : null,
+        status: parsed.data.status,
+        createdBy: req.auth!.userId,
+        updatedBy: req.auth!.userId,
+        questions:
+          parsed.data.questions.length > 0
+            ? {
+                create: parsed.data.questions.map((q, idx) => ({
+                  questionType: q.questionType,
+                  displayOrder: idx + 1,
+                  prompt: q.prompt,
+                  options: q.questionType === 'TEXT' ? [] : q.options,
+                  correctIndex: q.correctIndex,
+                  correctIndices: q.questionType === 'MULTI_CHOICE' ? q.correctIndices : undefined,
+                  expectedAnswer: q.questionType === 'TEXT' ? q.expectedAnswer || null : null,
+                  marks: q.marks,
+                  createdBy: req.auth!.userId,
+                  updatedBy: req.auth!.userId,
+                })),
+              }
+            : undefined,
+      },
+      include: {
+        grade: { select: { id: true, name: true, code: true } },
+        subject: { select: { id: true, name: true, code: true } },
+        school: { select: { id: true, name: true, udiseCode: true } },
+        questions: true,
+      },
+    })
 
   await recordAuditEvent({
     req,
@@ -1399,54 +2036,113 @@ studentRouter.delete('/manage/assignments/:id', requirePermission('enrolment:del
   res.json({ ok: true })
 })
 
-studentRouter.get('/manage/assignments/:id/submissions', requirePermission('enrolment:view'), async (req, res) => {
-  const homeworkId = String(req.params.id)
-  const submissions = await prisma.studentHomeworkSubmission.findMany({
-    where: { homeworkId },
-    orderBy: [{ submittedAt: 'desc' }],
-  })
-  const userIds = submissions.map((s) => s.userId)
-  const users = await prisma.user.findMany({
-    where: { id: { in: userIds } },
-    select: { id: true, username: true, email: true },
-  })
-  const userMap = new Map(users.map((u) => [u.id, u]))
-  res.json({
-    ok: true,
-    items: submissions.map((s) => {
-      const u = userMap.get(s.userId)
-      return {
-        ...s,
-        studentName: u?.username || u?.email || 'Student',
-        studentEmail: u?.email ?? '',
-      }
-    }),
-  })
-})
+studentRouter.get(
+  '/manage/assignments/:id/submissions',
+  requireAnyPermission('enrolment:view', 'assessments:manage', 'assessments:view'),
+  async (req, res) => {
+    const homeworkId = String(req.params.id)
+    const hw = await prisma.studentHomework.findUnique({
+      where: { id: homeworkId },
+      include: {
+        grade: { select: { name: true } },
+        subject: { select: { name: true, code: true } },
+        school: { select: { id: true, name: true, udiseCode: true } },
+        questions: { orderBy: [{ displayOrder: 'asc' }] },
+      },
+    })
+    const submissions = await prisma.studentHomeworkSubmission.findMany({
+      where: { homeworkId },
+      orderBy: [{ submittedAt: 'desc' }],
+      include: {
+        history: { orderBy: [{ createdAt: 'desc' }] },
+      },
+    })
+    const userIds = submissions.map((s) => s.userId)
+    const [users, profiles] = await Promise.all([
+      prisma.user.findMany({
+        where: { id: { in: userIds } },
+        select: { id: true, username: true, email: true, profile: { select: { displayName: true, firstName: true, lastName: true } } },
+      }),
+      prisma.studentProfile.findMany({
+        where: { userId: { in: userIds } },
+        select: { userId: true, studentCode: true },
+      }),
+    ])
+    const userMap = new Map(users.map((u) => [u.id, u]))
+    const profileMap = new Map(profiles.map((p) => [p.userId, p]))
+    res.json({
+      ok: true,
+      homework: hw,
+      items: submissions.map((s) => {
+        const u = userMap.get(s.userId)
+        const sp = profileMap.get(s.userId)
+        const fullName =
+          u?.profile?.displayName ||
+          [u?.profile?.firstName, u?.profile?.lastName].filter(Boolean).join(' ') ||
+          u?.username ||
+          u?.email ||
+          'Student'
+        return {
+          ...s,
+          attachmentPath: undefined,
+          studentName: fullName,
+          studentEmail: u?.email ?? '',
+          studentUsid: sp?.studentCode ?? s.studentId ?? '—',
+          studentClass: hw?.grade?.name ?? '—',
+          subjectName: hw?.subject?.name ?? '—',
+          studentCentre: hw?.school?.name ?? 'All Centres (Statewide)',
+        }
+      }),
+    })
+  },
+)
 
-studentRouter.post('/manage/submissions/:submissionId/evaluate', requirePermission('enrolment:edit'), async (req, res) => {
-  const submissionId = String(req.params.submissionId)
-  const schema = z.object({
-    marksAwarded: z.number().int().min(0).max(100),
-    feedback: z.string().trim().max(1000).optional(),
-    status: z.enum(['EVALUATED', 'REVISION_NEEDED']).default('EVALUATED'),
-  })
-  const parsed = schema.safeParse(req.body)
-  if (!parsed.success) {
-    res.status(400).json({ ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid evaluation payload' })
-    return
-  }
+studentRouter.post(
+  '/manage/submissions/:submissionId/evaluate',
+  requireAnyPermission('enrolment:edit', 'assessments:manage'),
+  async (req, res) => {
+    const submissionId = String(req.params.submissionId)
+    const schema = z.object({
+      marksAwarded: z.number().int().min(0).max(100),
+      feedback: z.string().trim().max(1000).optional(),
+      status: z.enum(['EVALUATED', 'REVISION_NEEDED']).default('EVALUATED'),
+      annotations: z.record(z.string(), z.array(z.unknown())).nullable().optional(),
+    })
+    const parsed = schema.safeParse(req.body)
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid evaluation payload' })
+      return
+    }
 
-  const updated = await prisma.studentHomeworkSubmission.update({
-    where: { id: submissionId },
-    data: {
-      marksAwarded: parsed.data.marksAwarded,
-      feedback: parsed.data.feedback || null,
-      status: parsed.data.status,
-      evaluatedBy: req.auth!.userId,
-      evaluatedAt: new Date(),
-    },
-  })
+    const updated = await prisma.studentHomeworkSubmission.update({
+      where: { id: submissionId },
+      data: {
+        marksAwarded: parsed.data.marksAwarded,
+        feedback: parsed.data.feedback || null,
+        status: parsed.data.status,
+        ...(parsed.data.annotations !== undefined ? { annotations: parsed.data.annotations as any } : {}),
+        evaluatedBy: req.auth!.userId,
+        evaluatedAt: new Date(),
+        updatedBy: req.auth!.userId,
+      },
+    })
 
-  res.json({ ok: true, item: updated })
-})
+    await prisma.studentHomeworkHistory.create({
+      data: {
+        homeworkId: updated.homeworkId,
+        submissionId: updated.id,
+        userId: updated.userId,
+        studentId: updated.studentId,
+        action: parsed.data.status,
+        status: parsed.data.status,
+        marksAwarded: parsed.data.marksAwarded,
+        feedback: parsed.data.feedback || null,
+        actorUserId: req.auth!.userId,
+        actorRole: req.auth!.roleCodes[0] ?? 'EVALUATOR',
+        note: `Marks updated to ${parsed.data.marksAwarded} (${parsed.data.status === 'REVISION_NEEDED' ? 'Revision Needed' : parsed.data.status === 'EVALUATED' ? 'Evaluated' : parsed.data.status})`,
+      },
+    })
+
+    res.json({ ok: true, item: { ...updated, attachmentPath: undefined } })
+  },
+)

@@ -187,7 +187,7 @@ export const ROLES: RoleDefinition[] = [
     groups: [
       {
         label: 'SIOS CENTRE',
-        links: ['Dashboard', 'Approvals', 'Administration', 'Syllabus & Hierarchy', 'Content Library', 'Operations', 'Reports'],
+        links: ['Dashboard', 'Approvals', 'Administration', 'Syllabus & Hierarchy', 'Content Library', 'Manage Assignments', 'Operations', 'Reports'],
       },
     ],
     defaultScope: makeScope({

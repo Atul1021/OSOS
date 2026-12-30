@@ -1002,9 +1002,9 @@ export function SyllabusHierarchyPage() {
       {/* Add/Edit Chapter/Topic/Subtopic Modal */}
       {nodeModal &&
         createPortal(
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-            <form noValidate onSubmit={handleSaveNode} className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl">
-              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-2.5 sm:p-4 backdrop-blur-xs">
+            <form noValidate onSubmit={handleSaveNode} className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-3.5">
                 <h3 className="text-sm font-bold text-slate-900 capitalize">
                   {nodeModal.mode === 'create' ? 'Add' : 'Edit'} {nodeModal.kind}
                 </h3>
@@ -1012,7 +1012,7 @@ export function SyllabusHierarchyPage() {
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <div className="space-y-3 p-5 text-xs">
+              <div className="flex-1 space-y-3 overflow-y-auto p-5 text-xs">
                 {nodeModal.kind === 'chapter' && nodeModal.mode === 'create' && (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
@@ -1096,9 +1096,9 @@ export function SyllabusHierarchyPage() {
       {/* Add/Edit Learning Outcome Modal */}
       {loModal &&
         createPortal(
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-            <form noValidate onSubmit={handleSaveLo} className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
-              <div className="flex items-start justify-between border-b border-slate-200 px-5 py-3.5">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-2.5 sm:p-4 backdrop-blur-xs">
+            <form noValidate onSubmit={handleSaveLo} className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              <div className="flex shrink-0 items-start justify-between border-b border-slate-200 px-5 py-3.5">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">
                     {loModal.mode === 'create' ? 'Add Learning Outcome' : 'Edit Learning Outcome'}
@@ -1112,7 +1112,7 @@ export function SyllabusHierarchyPage() {
                 </button>
               </div>
 
-              <div className="space-y-3.5 p-5 text-xs">
+              <div className="flex-1 space-y-3.5 overflow-y-auto p-5 text-xs">
                 {/* Step 1: Syllabus Mapping */}
                 <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
                   <div className="flex items-center justify-between">

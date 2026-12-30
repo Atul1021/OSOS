@@ -55,7 +55,7 @@ import { getRoleById, getRoleByPath, routeForLink } from '../../config/roles'
 import { demoProfile, navText, t } from '../../i18n/translations'
 import { titleCase } from '../../lib/utils'
 import { useAppStore } from '../../store/useAppStore'
-import { SIDEBAR_PERMISSION_MAP, usePermissionCheck } from '../auth/PermissionGate'
+import { DYNAMIC_PERMISSION_MENUS, SIDEBAR_PERMISSION_MAP, usePermissionCheck } from '../auth/PermissionGate'
 import { CommandPalette } from '../overlays/CommandPalette'
 import { GlobalModal } from '../overlays/GlobalModals'
 import { AssistantDrawer } from '../overlays/AssistantDrawer'
@@ -95,7 +95,7 @@ function iconFor(label: string, i: number): LucideIcon {
     Homework: BookOpenCheck,
     'ORF Evaluation': Activity,
     'My Learning': BookOpen,
-    'Subjects & Chapters': Layers3,
+    Syllabus: Layers3,
     'Study Materials': FileText,
     'AI Study Studio': Sparkles,
     Playground: Compass,
@@ -163,7 +163,7 @@ const SIDEBAR_SUBMENUS: Record<string, string[]> = {
   'System Health': ['Device Management', 'Bulk Import', 'Helpdesk'],
   'Reports & Audit': ['MIS Reports', 'Audit Trails', 'Data Quality'],
   'Audit & Compliance': ['Audit Trails', 'Data Quality', 'MIS Reports'],
-  'My Learning': ['Subjects & Chapters', 'Study Materials'],
+  'My Learning': ['Syllabus', 'Study Materials'],
   'AI Study Studio': ['AI Tutor', 'Playground', 'Flashcards', 'Mindmap', 'Comic'],
   'Quizzes & Homework': ['Quizzes', 'Homework'],
 }
@@ -187,6 +187,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => document.body.classList.remove('dark-mode')
   }, [dark])
   const language = useAppStore((s) => s.language)
+  const pageHeaderCount = useAppStore((s) => s.pageHeaderCount)
   const session = useAppStore((s) => s.session)
   const setSession = useAppStore((s) => s.setSession)
   const [sessionOptions, setSessionOptions] = useState<Array<{ value: string; label: string }>>([])
@@ -262,7 +263,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           ])
         }
       })
-      .catch(() => {})
+      .catch(() => { })
   }, [])
 
   // Synchronize URL base -> active roleId cleanly
@@ -298,7 +299,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [toast, clearToast])
 
   const role = getRoleById(roleId)
-  const { hasPermission } = usePermissionCheck()
+  const { hasPermission, roleCodes, isAuthenticated } = usePermissionCheck()
+  const isSuperAdmin = roleCodes.includes('SUPER_ADMIN')
   const segment = location.pathname.split('/').filter(Boolean).at(-1) ?? ''
   const isDashboard = location.pathname.endsWith('/dashboard') || location.pathname === role.base
   const current = isDashboard
@@ -372,82 +374,114 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
 
         <nav className="side-nav mt-2" aria-label={ui('ui.main-navigation')}>
-          {role.groups.map((group) => {
-            const visibleLinks = group.links.filter((link) => {
-              const required = SIDEBAR_PERMISSION_MAP[link]
-              return !required || hasPermission(required)
+          {(() => {
+            const shownLabels = new Set<string>()
+            const primaryGroups = role.groups.map((group) => {
+              const visibleLinks = group.links.filter((link) => {
+                const required = SIDEBAR_PERMISSION_MAP[link]
+                return !required || hasPermission(required)
+              })
+              for (const l of visibleLinks) {
+                shownLabels.add(l)
+                for (const sub of SIDEBAR_SUBMENUS[l] ?? []) {
+                  const req = SIDEBAR_PERMISSION_MAP[sub]
+                  if (!req || hasPermission(req)) shownLabels.add(sub)
+                }
+              }
+              return { label: group.label, visibleLinks }
             })
-            if (visibleLinks.length === 0) return null
-            return (
-              <div className="nav-group" key={group.label}>
-                {!collapsed && <div className="nav-heading">{navText(language, group.label)}</div>}
-                {visibleLinks.map((link, i) => {
-                  const Icon = iconFor(link, i)
-                  const targetPath = routeForLink(role, link)
-                  const subLinks = SIDEBAR_SUBMENUS[link]?.filter((sub) => {
-                    const req = SIDEBAR_PERMISSION_MAP[sub]
-                    return !req || hasPermission(req)
-                  })
-                  const hasChildren = Boolean(subLinks && subLinks.length > 0)
-                  const childActive = Boolean(
-                    subLinks?.some((sub) => location.pathname === routeForLink(role, sub)),
-                  )
-                  const isOpen = openMenus[link] ?? childActive
-                  const active =
-                    location.pathname === targetPath ||
-                    childActive ||
-                    ((link === 'Overview' || link === 'Executive Dashboard' || link === 'Academic Overview') &&
-                      isDashboard)
 
-                  return (
-                    <div key={link}>
-                      <button
-                        className={`nav-link ${active && !hasChildren ? 'active' : active ? 'text-[#0c7a72] font-semibold' : ''}`}
-                        onClick={() => {
-                          if (hasChildren && !collapsed) {
-                            setOpenMenus((prev) => ({ ...prev, [link]: !isOpen }))
-                          } else {
-                            go(targetPath)
-                          }
-                        }}
-                        title={collapsed ? navText(language, link) : undefined}
-                      >
-                        <Icon size={16} />
-                        {!collapsed && <span className="flex-1 truncate text-left">{navText(language, link)}</span>}
-                        {!collapsed && hasChildren && (
-                          isOpen ? <ChevronDown size={14} className="shrink-0 opacity-70" /> : <ChevronRight size={14} className="shrink-0 opacity-70" />
-                        )}
-                        {!collapsed && !hasChildren && link === 'Approval Workflows' && <i className="nav-count">2</i>}
-                        {!collapsed && !hasChildren && link === 'Learning Gaps' && <i className="nav-count">3</i>}
-                      </button>
+            const dynamicLinks =
+              isAuthenticated && !isSuperAdmin
+                ? DYNAMIC_PERMISSION_MENUS.filter((entry) => {
+                  if (!hasPermission(entry.permission)) return false
+                  if (shownLabels.has(entry.label)) return false
+                  if (entry.aliases?.some((a) => shownLabels.has(a))) return false
+                  return true
+                }).map((entry) => entry.label)
+                : []
 
-                      {!collapsed && hasChildren && isOpen && (
-                        <div className="ml-5 mt-0.5 space-y-0.5 border-l border-[#dce8e4] pl-2.5">
-                          {subLinks!.map((sub) => {
-                            const subPath = routeForLink(role, sub)
-                            const subActive = location.pathname === subPath
-                            return (
-                              <button
-                                key={sub}
-                                type="button"
-                                onClick={() => go(subPath)}
-                                className={`flex w-full items-center rounded-md px-2.5 py-1.5 text-left text-[11px] transition ${subActive
+            const renderGroups = [
+              ...primaryGroups,
+              ...(dynamicLinks.length > 0
+                ? [{ label: 'ASSIGNED MODULES', visibleLinks: dynamicLinks }]
+                : []),
+            ]
+
+            return renderGroups.map((group) => {
+              const visibleLinks = group.visibleLinks
+              if (visibleLinks.length === 0) return null
+              return (
+                <div className="nav-group" key={group.label}>
+                  {!collapsed && <div className="nav-heading">{navText(language, group.label)}</div>}
+                  {visibleLinks.map((link, i) => {
+                    const Icon = iconFor(link, i)
+                    const targetPath = routeForLink(role, link)
+                    const subLinks = SIDEBAR_SUBMENUS[link]?.filter((sub) => {
+                      const req = SIDEBAR_PERMISSION_MAP[sub]
+                      return !req || hasPermission(req)
+                    })
+                    const hasChildren = Boolean(subLinks && subLinks.length > 0)
+                    const childActive = Boolean(
+                      subLinks?.some((sub) => location.pathname === routeForLink(role, sub)),
+                    )
+                    const isOpen = openMenus[link] ?? childActive
+                    const active =
+                      location.pathname === targetPath ||
+                      childActive ||
+                      ((link === 'Overview' || link === 'Executive Dashboard' || link === 'Academic Overview') &&
+                        isDashboard)
+
+                    return (
+                      <div key={link}>
+                        <button
+                          className={`nav-link ${active && !hasChildren ? 'active' : active ? 'text-[#0c7a72] font-semibold' : ''}`}
+                          onClick={() => {
+                            if (hasChildren && !collapsed) {
+                              setOpenMenus((prev) => ({ ...prev, [link]: !isOpen }))
+                            } else {
+                              go(targetPath)
+                            }
+                          }}
+                          title={collapsed ? navText(language, link) : undefined}
+                        >
+                          <Icon size={16} />
+                          {!collapsed && <span className="flex-1 truncate text-left">{navText(language, link)}</span>}
+                          {!collapsed && hasChildren && (
+                            isOpen ? <ChevronDown size={14} className="shrink-0 opacity-70" /> : <ChevronRight size={14} className="shrink-0 opacity-70" />
+                          )}
+                          {!collapsed && !hasChildren && link === 'Approval Workflows' && <i className="nav-count">2</i>}
+                          {!collapsed && !hasChildren && link === 'Learning Gaps' && <i className="nav-count">3</i>}
+                        </button>
+
+                        {!collapsed && hasChildren && isOpen && (
+                          <div className="ml-5 mt-0.5 space-y-0.5 border-l border-[#dce8e4] pl-2.5">
+                            {subLinks!.map((sub) => {
+                              const subPath = routeForLink(role, sub)
+                              const subActive = location.pathname === subPath
+                              return (
+                                <button
+                                  key={sub}
+                                  type="button"
+                                  onClick={() => go(subPath)}
+                                  className={`flex w-full items-center rounded-md px-2.5 py-1.5 text-left text-[11px] transition ${subActive
                                     ? 'bg-[#e7f6f1] font-semibold text-[#0c7a72]'
                                     : 'font-medium text-[#5c7376] hover:bg-[#f4f9f7] hover:text-[#173f4a]'
-                                  }`}
-                              >
-                                <span className="truncate">{navText(language, sub)}</span>
-                              </button>
-                            )
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            )
-          })}
+                                    }`}
+                                >
+                                  <span className="truncate">{navText(language, sub)}</span>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )
+            })
+          })()}
         </nav>
 
         <div className="sidebar-bottom !pt-2">
@@ -577,182 +611,187 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Menu size={20} />
             </button>
 
-            <h1 className="text-sm font-bold leading-snug tracking-tight text-[#173f4a] xl:text-[15px]">
-              {isDashboard
-                ? role.category === 'government'
-                  ? t(language, 'govDashboardTitle')
-                  : ui('ui.value1-overview', { value1: navText(language, role.label) })
-                : translateCurrentPage(current)}
-            </h1>
-          </div>
-
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            {roleId !== 'student' && (
-              <div className="hidden w-48 md:block xl:w-52">
-                <SelectDropdown
-                  size="sm"
-                  value={session}
-                  onChange={setSession}
-                  options={sessionOptions.length > 0 ? sessionOptions : [{ value: session, label: session }]}
-                  placeholder="Session"
-                />
-              </div>
-            )}
-
-            <button
-              className="inline-flex h-8 items-center gap-2 rounded-lg border border-[#dce8e4] bg-[#f8fbfa] px-2.5 text-xs text-[#5c7376] transition hover:border-[#0B7A75]/40 hover:text-[#173f4a]"
-              onClick={() => setCommandOpen(true)}
-            >
-              <Search size={14} />
-              <span className="hidden max-w-[95px] truncate xl:inline">{t(language, 'searchPlaceholder')}</span>
-              <kbd className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#64748b] ring-1 ring-[#dce8e4]">
-                {ui('ui.k')}
-              </kbd>
-            </button>
-
-            <div className="relative">
-              <button
-                className="icon-button !h-8 !w-8"
-                title={ui('ui.notifications')}
-                onClick={() => {
-                  const next = !notificationsOpen
-                  setNotificationsOpen(next)
-                  if (next) void fetchLiveNotifications()
-                }}
-              >
-                <Bell size={16} />
-                {(authUser ? liveUnreadCount : unreadNotifications) > 0 && <i className="notification-dot" />}
-              </button>
-              {notificationsOpen && (
-                <div className="popover notif-pop">
-                  <div className="popover-head">
-                    <strong>{ui('ui.notifications')}</strong>
-                    <button
-                      onClick={() => {
-                        markAllNotificationsRead()
-                        if (authUser) {
-                          setLiveUnreadCount(0)
-                          setLiveNotifs((prev) => prev.map((n) => ({ ...n, readAt: n.readAt ?? new Date().toISOString() })))
-                          void apiPost('/api/communications/notifications/read-all', {})
-                        }
-                      }}
-                    >
-                      {ui('ui.mark-all-read')}
-                    </button>
-                  </div>
-                  {authUser && liveNotifs.length > 0 ? (
-                    liveNotifs.map((n) => (
-                      <button
-                        key={n.id}
-                        className={`notif-item w-full text-left hover:bg-[#f6fbf9] ${!n.readAt ? 'bg-[#f4fbf9]' : ''}`}
-                        onClick={() => {
-                          if (!n.readAt) {
-                            setLiveUnreadCount((c) => Math.max(0, c - 1))
-                            setLiveNotifs((prev) =>
-                              prev.map((item) => (item.id === n.id ? { ...item, readAt: new Date().toISOString() } : item)),
-                            )
-                            void apiPatch(`/api/communications/notifications/${n.id}/read`, {})
-                          }
-                          setNotificationsOpen(false)
-                        }}
-                      >
-                        <span className="notif-icon aqua">
-                          <Megaphone size={15} />
-                        </span>
-                        <span>
-                          <b>{n.title}</b>
-                          <small>{n.body}</small>
-                          {Array.isArray(n.customFields) && n.customFields.length > 0 && (
-                            <small className="block text-[#0B7A75]">
-                              {n.customFields.map((f) => `${f.key}: ${f.value}`).join(' · ')}
-                            </small>
-                          )}
-                        </span>
-                      </button>
-                    ))
-                  ) : (
-                    [
-                      {
-                        t: '2 Readiness reviews pending approval',
-                        s: 'Approval Workflows · 18 min ago',
-                        I: ClipboardCheck,
-                        c: 'aqua',
-                        to: `${role.category === 'government' ? role.base : '/app/department'}/approval-workflows`,
-                      },
-                      {
-                        t: 'Circular DIR-SE/2026/114 published',
-                        s: 'Midline Baseline Window · 2 hours ago',
-                        I: Megaphone,
-                        c: 'peach',
-                        to: `${role.category === 'government' ? role.base : '/app/department'}/circular-management`,
-                      },
-                      {
-                        t: 'Data Quality check detected 2 open flags',
-                        s: 'School Registry & Devices · Yesterday',
-                        I: FileCheck2,
-                        c: 'lime',
-                        to: `${role.category === 'government' ? role.base : '/app/department'}/data-quality`,
-                      },
-                    ].map(({ t: title, s, I, c, to }) => (
-                      <button
-                        key={title}
-                        className="notif-item w-full text-left hover:bg-[#f6fbf9]"
-                        onClick={() => {
-                          setNotificationsOpen(false)
-                          go(to)
-                        }}
-                      >
-                        <span className={`notif-icon ${c}`}>
-                          <I size={15} />
-                        </span>
-                        <span>
-                          <b>{displayCopy(title)}</b>
-                          <small>{displayCopy(s)}</small>
-                        </span>
-                      </button>
-                    ))
-                  )}
-                  <button
-                    className="notif-footer"
-                    onClick={() => {
-                      setNotificationsOpen(false)
-                      go('/app/department/audit-trails')
-                    }}
-                  >
-                    {ui('ui.open-audit-activity-log')}{' '} <ArrowRight size={14} />
-                  </button>
-                </div>
+            <div className="flex min-w-0 items-center gap-2">
+              <h1 className="truncate text-base font-bold tracking-tight text-[#173f4a] sm:text-lg">
+                {isDashboard
+                  ? role.category === 'government'
+                    ? t(language, 'govDashboardTitle')
+                    : ui('ui.value1-overview', { value1: navText(language, role.label) })
+                  : translateCurrentPage(current)}
+              </h1>
+              {pageHeaderCount !== null && !isDashboard && (
+                <span className="inline-flex shrink-0 items-center rounded-full bg-[#eef8f6] px-2.5 py-0.5 text-xs font-bold text-[#0B7A75] ring-1 ring-[#b9ddd6]">
+                  {pageHeaderCount}
+                </span>
               )}
             </div>
+      </div>
 
-            <button className="icon-button !h-8 !w-8" title={ui('ui.toggle-theme')} onClick={toggleDark}>
-              {dark ? <Sun size={16} /> : <Moon size={16} />}
-            </button>
-            <button
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#dce8e4] bg-white px-2.5 text-xs font-semibold text-[#173f4a] transition hover:bg-[#f4f9f7]"
-              type="button"
-              aria-label={t(language, 'workspace.logout')}
-              title={t(language, 'workspace.logout')}
-              onClick={logout}
-            >
-              <LogOut size={14} aria-hidden="true" />
-              <span className="hidden sm:inline">{t(language, 'workspace.logout')}</span>
-            </button>
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        {roleId !== 'student' && (
+          <div className="hidden w-48 md:block xl:w-52">
+            <SelectDropdown
+              size="sm"
+              value={session}
+              onChange={setSession}
+              options={sessionOptions.length > 0 ? sessionOptions : [{ value: session, label: session }]}
+              placeholder="Session"
+            />
           </div>
-        </header>
+        )}
 
-        <main
-          className="page-content"
-          style={
-            roleId === 'student'
-              ? isLearningBoard
-                ? { padding: 0, display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden', height: 'calc((100vh / 1.28) - 64px)' }
-                : { paddingTop: '14px' }
-              : undefined
-          }
+        <button
+          className="inline-flex h-8 items-center gap-2 rounded-lg border border-[#dce8e4] bg-[#f8fbfa] px-2.5 text-xs text-[#5c7376] transition hover:border-[#0B7A75]/40 hover:text-[#173f4a]"
+          onClick={() => setCommandOpen(true)}
         >
-          {children}
-        </main>
+          <Search size={14} />
+          <span className="hidden max-w-[95px] truncate xl:inline">{t(language, 'searchPlaceholder')}</span>
+          <kbd className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#64748b] ring-1 ring-[#dce8e4]">
+            {ui('ui.k')}
+          </kbd>
+        </button>
+
+        <div className="relative">
+          <button
+            className="icon-button !h-8 !w-8"
+            title={ui('ui.notifications')}
+            onClick={() => {
+              const next = !notificationsOpen
+              setNotificationsOpen(next)
+              if (next) void fetchLiveNotifications()
+            }}
+          >
+            <Bell size={16} />
+            {(authUser ? liveUnreadCount : unreadNotifications) > 0 && <i className="notification-dot" />}
+          </button>
+          {notificationsOpen && (
+            <div className="popover notif-pop">
+              <div className="popover-head">
+                <strong>{ui('ui.notifications')}</strong>
+                <button
+                  onClick={() => {
+                    markAllNotificationsRead()
+                    if (authUser) {
+                      setLiveUnreadCount(0)
+                      setLiveNotifs((prev) => prev.map((n) => ({ ...n, readAt: n.readAt ?? new Date().toISOString() })))
+                      void apiPost('/api/communications/notifications/read-all', {})
+                    }
+                  }}
+                >
+                  {ui('ui.mark-all-read')}
+                </button>
+              </div>
+              {authUser && liveNotifs.length > 0 ? (
+                liveNotifs.map((n) => (
+                  <button
+                    key={n.id}
+                    className={`notif-item w-full text-left hover:bg-[#f6fbf9] ${!n.readAt ? 'bg-[#f4fbf9]' : ''}`}
+                    onClick={() => {
+                      if (!n.readAt) {
+                        setLiveUnreadCount((c) => Math.max(0, c - 1))
+                        setLiveNotifs((prev) =>
+                          prev.map((item) => (item.id === n.id ? { ...item, readAt: new Date().toISOString() } : item)),
+                        )
+                        void apiPatch(`/api/communications/notifications/${n.id}/read`, {})
+                      }
+                      setNotificationsOpen(false)
+                    }}
+                  >
+                    <span className="notif-icon aqua">
+                      <Megaphone size={15} />
+                    </span>
+                    <span>
+                      <b>{n.title}</b>
+                      <small>{n.body}</small>
+                      {Array.isArray(n.customFields) && n.customFields.length > 0 && (
+                        <small className="block text-[#0B7A75]">
+                          {n.customFields.map((f) => `${f.key}: ${f.value}`).join(' · ')}
+                        </small>
+                      )}
+                    </span>
+                  </button>
+                ))
+              ) : (
+                [
+                  {
+                    t: '2 Readiness reviews pending approval',
+                    s: 'Approval Workflows · 18 min ago',
+                    I: ClipboardCheck,
+                    c: 'aqua',
+                    to: `${role.category === 'government' ? role.base : '/app/department'}/approval-workflows`,
+                  },
+                  {
+                    t: 'Circular DIR-SE/2026/114 published',
+                    s: 'Midline Baseline Window · 2 hours ago',
+                    I: Megaphone,
+                    c: 'peach',
+                    to: `${role.category === 'government' ? role.base : '/app/department'}/circular-management`,
+                  },
+                  {
+                    t: 'Data Quality check detected 2 open flags',
+                    s: 'School Registry & Devices · Yesterday',
+                    I: FileCheck2,
+                    c: 'lime',
+                    to: `${role.category === 'government' ? role.base : '/app/department'}/data-quality`,
+                  },
+                ].map(({ t: title, s, I, c, to }) => (
+                  <button
+                    key={title}
+                    className="notif-item w-full text-left hover:bg-[#f6fbf9]"
+                    onClick={() => {
+                      setNotificationsOpen(false)
+                      go(to)
+                    }}
+                  >
+                    <span className={`notif-icon ${c}`}>
+                      <I size={15} />
+                    </span>
+                    <span>
+                      <b>{displayCopy(title)}</b>
+                      <small>{displayCopy(s)}</small>
+                    </span>
+                  </button>
+                ))
+              )}
+              <button
+                className="notif-footer"
+                onClick={() => {
+                  setNotificationsOpen(false)
+                  go('/app/department/audit-trails')
+                }}
+              >
+                {ui('ui.open-audit-activity-log')}{' '} <ArrowRight size={14} />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <button className="icon-button !h-8 !w-8" title={ui('ui.toggle-theme')} onClick={toggleDark}>
+          {dark ? <Sun size={16} /> : <Moon size={16} />}
+        </button>
+        <button
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#dce8e4] bg-white px-2.5 text-xs font-semibold text-[#173f4a] transition hover:bg-[#f4f9f7]"
+          type="button"
+          aria-label={t(language, 'workspace.logout')}
+          title={t(language, 'workspace.logout')}
+          onClick={logout}
+        >
+          <LogOut size={14} aria-hidden="true" />
+          <span className="hidden sm:inline">{t(language, 'workspace.logout')}</span>
+        </button>
+      </div>
+        </header >
+
+    <main
+      className="page-content"
+      style={
+        roleId === 'student' && isLearningBoard
+          ? { padding: 0, display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden', height: 'calc((100vh / 1.28) - 58px)' }
+          : undefined
+      }
+    >
+      {children}
+    </main>
       </div>
 
       {/* Floating Round AI Assistant Button (bottom-right) */}

@@ -16,6 +16,7 @@ import {
 import { ArrowLeft, CheckCircle2, Download, Eye, Plus, RefreshCw, Sparkles } from 'lucide-react'
 import { SelectDropdown } from '../../components/ui/SelectDropdown'
 import { apiGet } from '../../services/apiClient'
+import { QuizzesAssignmentsPage } from '../gov/QuizzesAssignmentsPage'
 import { useAppStore } from '../../store/useAppStore'
 
 interface TeacherDashboardResponse {
@@ -633,11 +634,10 @@ export function TeacherAssessmentsView() {
                     <td className="px-3 py-2.5 font-semibold text-[#173f4a]">{displayCopy(row.student)}</td>
                     <td className="px-3 py-2.5">
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          row.status === 'Attempted'
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${row.status === 'Attempted'
                             ? 'bg-[#eaf7ef] text-[#1f8a65]'
                             : 'bg-[#fff2e6] text-[#c25e1a]'
-                        }`}
+                          }`}
                       >
                         {displayCopy(row.status)}
                       </span>
@@ -774,9 +774,8 @@ export function TeacherStudentsView() {
               <span className="text-[10px] font-bold text-[#087ea4] uppercase">{current.id} · {displayCopy(current.cls)}</span>
               <h2 className="font-[Manrope] text-lg font-extrabold text-[#173f4a]">{displayCopy(current.name)}</h2>
             </div>
-            <span className={`rounded-full px-3 py-1 text-xs font-bold ${
-              current.status === 'On Track' ? 'bg-[#eaf7ef] text-[#1f8a65]' : 'bg-[#fff2e6] text-[#c25e1a]'
-            }`}>
+            <span className={`rounded-full px-3 py-1 text-xs font-bold ${current.status === 'On Track' ? 'bg-[#eaf7ef] text-[#1f8a65]' : 'bg-[#fff2e6] text-[#c25e1a]'
+              }`}>
               {displayCopy(current.status)}
             </span>
           </div>
@@ -787,9 +786,8 @@ export function TeacherStudentsView() {
                 key={t}
                 type="button"
                 onClick={() => setProfileTab(t)}
-                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${
-                  profileTab === t ? 'bg-[#087ea4] text-white' : 'bg-[#f6faf9] text-[#5b7477]'
-                }`}
+                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${profileTab === t ? 'bg-[#087ea4] text-white' : 'bg-[#f6faf9] text-[#5b7477]'
+                  }`}
               >
                 {displayCopy(t)}
               </button>
@@ -847,9 +845,8 @@ export function TeacherStudentsView() {
                 <td className="px-4 py-3">{displayCopy(s.assessment)}</td>
                 <td className="px-4 py-3 font-semibold text-[#1f8a65]">{displayCopy(s.wcpm)}</td>
                 <td className="px-4 py-3">
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                    s.status === 'On Track' ? 'bg-[#eaf7ef] text-[#1f8a65]' : 'bg-[#fff2e6] text-[#c25e1a]'
-                  }`}>
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${s.status === 'On Track' ? 'bg-[#eaf7ef] text-[#1f8a65]' : 'bg-[#fff2e6] text-[#c25e1a]'
+                    }`}>
                     {displayCopy(s.status)}
                   </span>
                 </td>
@@ -872,59 +869,7 @@ export function TeacherStudentsView() {
 }
 
 export function TeacherHomeworkView() {
-  const { ui, displayCopy } = useUiCopy()
-  const notify = useAppStore((s) => s.notify)
-  const [items, setItems] = useState([
-    { title: "Draw & label Earth's Day/Night diagram", cls: 'Grade 5 · Sec A', due: 'Tomorrow', submitted: '3/5' },
-    { title: '1-minute FLN Oral Reading Practice', cls: 'Grade 5 · Sec A', due: 'Fri, Dec 4', submitted: '4/5' },
-  ])
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5eeec] bg-white p-4 shadow-xs">
-        <div>
-          <span className="text-[10px] font-bold tracking-wider text-[#087ea4] uppercase">{ui('ui.teacher-homework')}</span>
-          <h1 className="font-[Manrope] text-lg font-extrabold text-[#173f4a]">{ui('ui.homework-submissions')}</h1>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            setItems((prev) => [
-              { title: 'Moon Phases Observation Log', cls: 'Grade 5 · Sec A', due: 'Next Mon', submitted: '0/5' },
-              ...prev,
-            ])
-            notify(ui('ui.created-assigned-new-homework-to-grade-5-sec-a'))
-          }}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#087ea4] px-3.5 py-2 text-xs font-semibold text-white"
-        >
-          <Plus size={14} /> {' '}{ui('ui.create-homework')}
-        </button>
-      </div>
-
-      <div className="space-y-2.5">
-        {items.map((hw) => (
-          <div key={hw.title} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5eeec] bg-white p-4 shadow-xs">
-            <div>
-              <h3 className="font-[Manrope] text-sm font-extrabold text-[#173f4a]">{displayCopy(hw.title)}</h3>
-              <p className="text-xs text-[#6f8689]">{displayCopy(hw.cls)} {' '}{ui('ui.due')}{' '} {displayCopy(hw.due)}</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="rounded-full bg-[#eaf7f2] px-3 py-1 text-xs font-bold text-[#087ea4]">
-                {displayCopy(hw.submitted)} {' '}{ui('ui.submitted')}
-              </span>
-              <button
-                type="button"
-                onClick={() => notify(ui('ui.opened-submissions-for-value1', { value1: hw.title }))}
-                className="rounded-lg border border-[#dce8e5] px-3 py-1.5 text-xs font-semibold text-[#173f4a]"
-              >
-                {ui('ui.review')}
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
+  return <QuizzesAssignmentsPage initialTab="assignments" />
 }
 
 export function TeacherAiAssistantView() {

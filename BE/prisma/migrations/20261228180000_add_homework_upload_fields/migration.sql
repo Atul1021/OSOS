@@ -1,0 +1,8 @@
+-- AlterTable
+ALTER TABLE "StudentHomework"
+  ADD COLUMN IF NOT EXISTS "creationMode" TEXT NOT NULL DEFAULT 'MANUAL',
+  ADD COLUMN IF NOT EXISTS "attachmentUrl" TEXT,
+  ADD COLUMN IF NOT EXISTS "attachmentPath" TEXT,
+  ADD COLUMN IF NOT EXISTS "attachmentName" TEXT,
+  ADD COLUMN IF NOT EXISTS "attachmentMime" TEXT,
+  ADD COLUMN IF NOT EXISTS "attachmentSize" INTEGER;
