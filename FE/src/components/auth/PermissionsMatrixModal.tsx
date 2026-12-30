@@ -59,6 +59,7 @@ const PERMISSION_TREE: ModuleGroup[] = [
         codes: { view: 'schools:view', create: 'schools:create', edit: 'schools:edit', delete: 'schools:manage' },
         children: [
           { key: 'student-enrolment', label: 'Student Enrolment & USID', codes: { view: 'enrolment:view', create: 'enrolment:create', edit: 'enrolment:manage', delete: 'enrolment:reject' } },
+          { key: 'bse-mapping', label: 'BSE Roll Number Mapping', codes: { view: 'bse_mapping:view', create: 'bse_mapping:create', edit: 'bse_mapping:edit', delete: 'bse_mapping:export' } },
           { key: 'school-registry', label: 'School / Study Centre Registry', codes: { view: 'schools:view', create: 'schools:create', edit: 'schools:edit', delete: 'schools:manage' } },
         ],
       },

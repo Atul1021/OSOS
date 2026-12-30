@@ -39,6 +39,7 @@ import { CommunicationAccessConfigPage } from './pages/gov/CommunicationAccessCo
 import { CommunicationManagementPage } from './pages/gov/CommunicationManagementPage'
 import { SmsManagementPage } from './pages/gov/SmsManagementPage'
 import { StudentEnrolmentPage } from './pages/gov/StudentEnrolmentPage'
+import { BseMappingPage } from './pages/gov/BseMappingPage'
 import { UserManagementPage } from './pages/gov/UserManagementPage'
 import { AuthPage } from './pages/public/AuthPage'
 import { PublicSite } from './pages/public/PublicSite'
@@ -83,6 +84,8 @@ const GOV_DASHBOARD_BASES = new Set([
   'assessment-admin',
   'tech-support',
   'super-admin',
+  'school',
+  'school-admin',
 ])
 
 function WorkspaceRouter() {
@@ -220,8 +223,10 @@ function WorkspaceRouter() {
       return <SchoolRegistryPage />
     case 'student-enrolment':
     case 'enrolment-usid':
-    case 'bse-mapping':
       return <StudentEnrolmentPage />
+    case 'bse-mapping':
+    case 'bse-roll-number-mapping':
+      return <BseMappingPage />
     case 'approvals':
     case 'student-approvals':
       return <StudentApprovalsPage />

@@ -141,6 +141,8 @@ model User {
   notifications       NotificationRecord[]
   siosLearner         StudentProfile?
   mobileEnrolment     PortalEnrolment?
+  bseMappings         BseMapping[]
+  bseMappingHistories BseMappingHistory[]
   commConfig          Json?
   createdBy   String?
   updatedBy   String?
@@ -480,6 +482,7 @@ model District {
   blocks   Block[]
   schools  School[]
   students StudentProfile[]
+  bseMappings BseMapping[]
   createdBy   String?
   updatedBy   String?
 
@@ -502,6 +505,7 @@ model Block {
   clusters Cluster[]
   schools  School[]
   students StudentProfile[]
+  bseMappings BseMapping[]
   createdBy   String?
   updatedBy   String?
 
@@ -660,6 +664,7 @@ model School {
   studentHomeworks      StudentHomework[]
   helpdeskTickets       HelpdeskTicket[]
   siosApplications      SiosApplication[]
+  bseMappings           BseMapping[]
   transfersFrom         SchoolTransfer[]             @relation("TransferFrom")
   transfersTo           SchoolTransfer[]             @relation("TransferTo")
 
@@ -752,6 +757,7 @@ model AcademicSession {
   classMappings      ClassSubjectMapping[]
   programmes         Programme[]
   contentItems       ContentItem[]
+  bseMappings        BseMapping[]
   createdBy   String?
   updatedBy   String?
 
@@ -978,6 +984,8 @@ model StudentProfile {
   siosApplication    SiosApplication?
   siosAttendance     SiosAttendance[]
   subjectMappings    StudentSubjectMapping[]
+  bseMapping         BseMapping?
+  bseMappingHistory  BseMappingHistory[]
 }
 
 model StudentSubjectMapping {
@@ -2920,4 +2928,60 @@ model StudentHomeworkSubmission {
 
   @@unique([homeworkId, userId])
   @@index([userId, status])
+}
+
+// ============================================================================
+// BSE ROLL NUMBER MAPPING & HISTORY
+// ============================================================================
+
+model BseMapping {
+  id                String           @id @default(cuid())
+  studentId         String           @unique
+  usid              String           @unique
+  bseRollNo         String           @unique
+  academicSessionId String?
+  schoolId          String?
+  districtId        String?
+  blockId           String?
+  mappedById        String?
+  mappedByName      String?
+  mappedAt          DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  createdBy         String?
+  updatedBy         String?
+
+  student         StudentProfile   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  academicSession AcademicSession? @relation(fields: [academicSessionId], references: [id], onDelete: SetNull)
+  school          School?          @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  district        District?        @relation(fields: [districtId], references: [id], onDelete: SetNull)
+  block           Block?           @relation(fields: [blockId], references: [id], onDelete: SetNull)
+  mappedBy        User?            @relation(fields: [mappedById], references: [id], onDelete: SetNull)
+  history         BseMappingHistory[]
+
+  @@index([academicSessionId])
+  @@index([districtId, blockId, schoolId])
+  @@index([usid])
+  @@map("bse_mapping")
+}
+
+model BseMappingHistory {
+  id             String         @id @default(cuid())
+  bseMappingId   String
+  studentId      String
+  usid           String
+  previousRollNo String?
+  newRollNo      String
+  action         String         // CREATE | UPDATE
+  changedById    String?
+  changedByName  String?
+  changedByRole  String?
+  createdAt      DateTime       @default(now())
+
+  bseMapping BseMapping     @relation(fields: [bseMappingId], references: [id], onDelete: Cascade)
+  student    StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  changedBy  User?          @relation(fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([bseMappingId, createdAt])
+  @@index([studentId, createdAt])
+  @@map("bse_mapping_history")
 }

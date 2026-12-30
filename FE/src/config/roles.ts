@@ -374,5 +374,8 @@ export function routeForLink(role: RoleDefinition, label: string): string {
   ) {
     return `${role.base}/dashboard`
   }
+  if (label === 'BSE Roll Number Mapping') {
+    return `${role.base}/bse-mapping`
+  }
   return `${role.base}/${slugify(label)}`
 }

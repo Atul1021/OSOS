@@ -12,7 +12,7 @@ import { putObject } from '../lib/objectStorage.js'
 import { decryptPii, decryptPiiWithAudit, encryptPii, hashPii, maskPii } from '../lib/piiCrypto.js'
 import { prisma } from '../lib/prisma.js'
 import { extractClientSessionMeta } from '../lib/sessionMeta.js'
-import { recordAuditEvent, requireAuth, requirePermission, resolveSessionAuth } from '../middleware/rbac.js'
+import { applyUserPermissionOverrides, recordAuditEvent, requireAuth, requirePermission, resolveSessionAuth } from '../middleware/rbac.js'
 import { getSmsConfig, maskMobile, sendTransactionalSms } from '../services/smsService.js'
 
 export const authRouter = Router()
@@ -779,9 +779,9 @@ authRouter.post('/login', authLimiter, async (req, res) => {
     organizationId: assignments[0]?.organizationId ?? DEFAULT_ORG_ID,
     authMethod: 'PASSWORD',
   })
-  const permissions = Array.from(
-    new Set(assignments.flatMap((a) => a.role.permissions.map((rp) => rp.permission.code))),
-  )
+  const permSet = new Set(assignments.flatMap((a) => a.role.permissions.map((rp) => rp.permission.code)))
+  await applyUserPermissionOverrides(updated.id, permSet)
+  const permissions = Array.from(permSet)
   const accessToken = signAccessToken({
     sub: updated.id,
     email: updated.email,
@@ -835,9 +835,9 @@ authRouter.post('/verify-login-otp', authLimiter, async (req, res) => {
     include: { role: { include: { permissions: { include: { permission: true } } } } },
   })
   const roleCodes = assignments.map((a) => a.role.code)
-  const permissions = Array.from(
-    new Set(assignments.flatMap((a) => a.role.permissions.map((rp) => rp.permission.code))),
-  )
+  const permSet = new Set(assignments.flatMap((a) => a.role.permissions.map((rp) => rp.permission.code)))
+  await applyUserPermissionOverrides(user.id, permSet)
+  const permissions = Array.from(permSet)
   const accessToken = signAccessToken({
     sub: user.id,
     email: user.email,

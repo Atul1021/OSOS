@@ -1,21 +1,76 @@
 import { useUiCopy } from '../../i18n/useUiCopy'
-import { useState } from 'react'
-import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { ArrowLeft, CheckCircle2, Eye, Plus, RefreshCw, Sparkles } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts'
+import { ArrowLeft, CheckCircle2, Download, Eye, Plus, RefreshCw, Sparkles } from 'lucide-react'
+import { SelectDropdown } from '../../components/ui/SelectDropdown'
+import { apiGet } from '../../services/apiClient'
 import { useAppStore } from '../../store/useAppStore'
 
-const DONUT_DATA = [
-  { name: 'Excellent', value: 35, color: '#00bfa6' },
-  { name: 'Good', value: 40, color: '#087ea4' },
-  { name: 'Needs Improvement', value: 25, color: '#f59e0b' },
-]
+interface TeacherDashboardResponse {
+  ok: boolean
+  centre: { id: string; name: string; udiseCode?: string }
+  filters: {
+    grades: Array<{ id: string; name: string }>
+    subjects: Array<{ id: string; name: string }>
+  }
+  summary: {
+    totalStudents: number
+    studentsNeedingSupport: number
+    publishedQuizzes: number
+    passRate: number
+    totalAttempts: number
+  }
+  performanceBands: Array<{ name: string; value: number; color: string }>
+  subjectBreakdown: Array<{
+    id: string
+    name: string
+    students: number
+    quizzes: number
+    attempts: number
+    avgScorePct: number
+  }>
+  myStudents: Array<{
+    id: string
+    studentCode: string
+    name: string
+    grade: string
+    subjectsCount: number
+    attendanceCount: number
+    quizAttempts: number
+    avgScorePct: number
+    progressPct: number
+    needsSupport: boolean
+  }>
+}
 
-const RETENTION_DATA = [
-  { topic: 'Sun & Moon', learn: 82, retention: 76 },
-  { topic: "Earth's Axis", learn: 64, retention: 58 },
-  { topic: 'Day & Night', learn: 74, retention: 69 },
-  { topic: 'Sunrise/Sunset', learn: 55, retention: 48 },
-]
+function downloadTeacherCsv(filename: string, headers: string[], rows: Array<Array<string | number>>) {
+  const escapeCell = (val: string | number) => {
+    const s = String(val ?? '')
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+  }
+  const csv = [headers.map(escapeCell).join(','), ...rows.map((r) => r.map(escapeCell).join(','))].join('\r\n')
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
 
 interface TeacherAssessment {
   id: string
@@ -61,144 +116,457 @@ const INITIAL_ASSESSMENTS: TeacherAssessment[] = [
 ]
 
 export function TeacherDashboardView() {
-  const { ui, displayCopy } = useUiCopy()
-  const notify = useAppStore((s) => s.notify)
+  const { ui } = useUiCopy()
+  const [gradeId, setGradeId] = useState('')
+  const [subjectId, setSubjectId] = useState('')
+  const [data, setData] = useState<TeacherDashboardResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [perfView, setPerfView] = useState<'chart' | 'list'>('chart')
+  const [subjectView, setSubjectView] = useState<'chart' | 'list'>('chart')
+  const [studentView, setStudentView] = useState<'chart' | 'list'>('list')
+
+  const loadTeacherDashboard = useCallback(async () => {
+    setLoading(true)
+    try {
+      const params = new URLSearchParams()
+      if (gradeId) params.set('gradeId', gradeId)
+      if (subjectId) params.set('subjectId', subjectId)
+      const res = await apiGet<TeacherDashboardResponse>(`/api/gov/teacher-dashboard?${params.toString()}`)
+      setData(res)
+    } catch {
+      // ignore transient errors
+    } finally {
+      setLoading(false)
+    }
+  }, [gradeId, subjectId])
+
+  useEffect(() => {
+    void loadTeacherDashboard()
+  }, [loadTeacherDashboard])
+
+  const summary = data?.summary ?? {
+    totalStudents: 0,
+    studentsNeedingSupport: 0,
+    publishedQuizzes: 0,
+    passRate: 0,
+    totalAttempts: 0,
+  }
+  const bands = data?.performanceBands ?? []
+  const bandTotal = bands.reduce((s, b) => s + b.value, 0)
+  const subjectBreakdown = data?.subjectBreakdown ?? []
+  const myStudents = data?.myStudents ?? []
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5eeec] bg-white p-4 shadow-xs">
-        <div>
-          <span className="text-[10px] font-bold tracking-wider text-[#087ea4] uppercase">
-            {ui('ui.teacher-workspace-class-5a')}
+    <div className="space-y-3">
+      {/* Compact Header & Teacher Filters */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 shadow-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-md bg-[#eaf7f3] px-2 py-0.5 text-[11px] font-bold text-[#0B7A75]">
+            {data?.centre?.name ?? 'SIOS Study Centre'}
           </span>
-          <h1 className="font-[Manrope] text-lg font-extrabold text-[#173f4a]">
+          <h1 className="font-[Manrope] text-sm font-extrabold text-[#173f4a] sm:text-base">
             {ui('ui.classroom-intelligence-overview')}
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={() => notify(ui('ui.refreshed-ai-classroom-suggestions'))}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-[#dce8e5] bg-[#f8fbfa] px-3 py-2 text-xs font-semibold text-[#173f4a]"
-        >
-          <RefreshCw size={13} /> {' '}{ui('ui.refresh-ai-suggestions')}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="w-36">
+            <SelectDropdown
+              size="sm"
+              value={gradeId}
+              onChange={setGradeId}
+              placeholder="All Classes"
+              options={[
+                { value: '', label: 'All Classes' },
+                ...(data?.filters.grades ?? []).map((g) => ({ value: g.id, label: g.name })),
+              ]}
+            />
+          </div>
+          <div className="w-40">
+            <SelectDropdown
+              size="sm"
+              value={subjectId}
+              onChange={setSubjectId}
+              placeholder="All Subjects"
+              options={[
+                { value: '', label: 'All Subjects' },
+                ...(data?.filters.subjects ?? []).map((s) => ({ value: s.id, label: s.name })),
+              ]}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadTeacherDashboard()}
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-700 hover:border-[#0B7A75] hover:text-[#0B7A75]"
+          >
+            <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> Refresh
+          </button>
+        </div>
       </div>
 
-      {/* 4 Clean KPIs */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {/* 4 Compact Dynamic KPIs */}
+      <div className={`grid grid-cols-2 gap-2.5 lg:grid-cols-4 ${loading ? 'opacity-65' : ''}`}>
         {[
-          { label: 'Topics Needing Attention', val: '4', sub: "e.g. Earth's Axis & Rotation" },
-          { label: 'Students Needing Support', val: '6', sub: 'Below 60% mastery' },
-          { label: 'Assessments Sent', val: '12', sub: 'Science · Maths · FLN' },
-          { label: 'Completion Rate', val: '87%', sub: '+6% vs last week' },
+          { label: 'Assigned Students', val: String(summary.totalStudents), sub: data?.centre?.name ?? 'Centre' },
+          { label: 'Needs Support', val: String(summary.studentsNeedingSupport), sub: 'Score < 60%' },
+          { label: 'Published Quizzes', val: String(summary.publishedQuizzes), sub: `${summary.totalAttempts} attempt(s)` },
+          { label: 'Quiz Pass Rate', val: `${summary.passRate}%`, sub: 'Across attempts' },
         ].map((k) => (
-          <div key={k.label} className="rounded-2xl border border-[#e5eeec] bg-white p-4 shadow-xs">
-            <div className="text-[11px] font-semibold text-[#758d90]">{displayCopy(k.label)}</div>
-            <div className="mt-1 font-[Manrope] text-2xl font-extrabold text-[#173f4a]">{displayCopy(k.val)}</div>
-            <div className="mt-0.5 text-[11px] text-[#087ea4]">{displayCopy(k.sub)}</div>
+          <div key={k.label} className="rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 shadow-xs">
+            <div className="text-[11px] font-semibold text-slate-500">{k.label}</div>
+            <div className="mt-0.5 flex items-baseline justify-between gap-2">
+              <span className="font-[Manrope] text-xl font-extrabold text-[#173f4a]">{k.val}</span>
+              <span className="truncate text-[10px] font-medium text-[#0B7A75]">{k.sub}</span>
+            </div>
           </div>
         ))}
       </div>
 
-      {/* Class Average + Retention Chart */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="rounded-2xl border border-[#e5eeec] bg-white p-4 shadow-xs lg:col-span-5">
-          <h3 className="font-[Manrope] text-sm font-bold text-[#173f4a]">{ui('ui.class-average-score')}</h3>
-          <div className="mt-2 h-48">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={DONUT_DATA} dataKey="value" innerRadius={48} outerRadius={72} paddingAngle={3}>
-                  {DONUT_DATA.map((d) => (
-                    <Cell key={d.name} fill={d.color} />
-                  ))}
-                </Pie>
-                <Tooltip labelFormatter={displayCopy} />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-          <div className="flex justify-center gap-4 text-[11px] font-semibold text-[#48686b]">
-            {DONUT_DATA.map((d) => (
-              <span key={d.name} className="flex items-center gap-1.5">
-                <i className="h-2.5 w-2.5 rounded-full" style={{ background: d.color }} />
-                {displayCopy(d.name)} ({displayCopy(d.value)}%)
-              </span>
-            ))}
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-[#e5eeec] bg-white p-4 shadow-xs lg:col-span-7">
-          <div className="flex items-center justify-between">
-            <h3 className="font-[Manrope] text-sm font-bold text-[#173f4a]">
-              {ui('ui.science-earths-movement-learn-meter-vs-retention')}
-            </h3>
-            <span className="rounded-lg bg-[#eaf7f2] px-2 py-0.5 text-[10px] font-bold text-[#087ea4]">
-              {ui('ui.science-grade-5')}
-            </span>
-          </div>
-          <div className="mt-2 h-52">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={RETENTION_DATA}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e8efed" />
-                <XAxis dataKey="topic" tick={{ fontSize: 10 }} tickFormatter={displayCopy} />
-                <YAxis tick={{ fontSize: 10 }} domain={[0, 100]} />
-                <Tooltip labelFormatter={displayCopy} />
-                <Bar dataKey="learn" name={ui('learning.chartLearn')} fill="#087ea4" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="retention" name={ui('learning.chartRetention')} fill="#00bfa6" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </div>
-
-      {/* AI Suggestions */}
-      <div className="rounded-2xl border border-[#d6ece5] bg-[#f4fbf8] p-4">
-        <div className="flex items-center gap-2 text-xs font-bold text-[#087ea4]">
-          <Sparkles size={14} /> {' '}{ui('ui.ai-suggestions-for-you')}
-        </div>
-        <p className="mt-1 text-xs text-[#315659]">
-          {ui('ui.3-students-scored-below-60-on')}{' '} <b>{ui('ui.earths-axis-rotation-2')}</b>{ui('ui.assign-the-5-minute-interactive-playground-check-in-or')}{' '} <b>{ui('ui.oral-reading-orf')}</b> {' '}{ui('ui.fluency-review')}
-        </p>
-      </div>
-
-      {/* SIOS Classroom Timetabling & Bilingual SOPs */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="rounded-2xl border border-[#e5eeec] bg-white p-4 shadow-xs">
-          <h3 className="font-[Manrope] text-sm font-bold text-[#173f4a]">SIOS Classroom Timetabling (Grade 10)</h3>
-          <div className="mt-2 space-y-2 text-xs">
-            {[
-              { slot: '10:00 – 10:20 AM', subject: 'Math · Linear Equations (20-min Video + Quiz)' },
-              { slot: '10:25 – 10:40 AM', subject: 'Life Science · Nutrition (15-min ISL + TLM)' },
-              { slot: '10:45 – 11:00 AM', subject: 'Odia · Prose & Grammar (Offline ePUB)' },
-            ].map((row) => (
-              <div key={row.slot} className="flex items-center justify-between rounded-xl border border-[#e7eeec] bg-[#f8fbfa] px-3 py-2">
-                <span className="font-bold text-[#087ea4]">{row.slot}</span>
-                <span className="text-[#315659]">{row.subject}</span>
+      {/* Charts Row: Performance Donut + Teacher vs Students vs Subjects */}
+      <div className={`grid grid-cols-1 gap-3.5 lg:grid-cols-12 ${loading ? 'opacity-65' : ''}`}>
+        {/* Performance Breakdown Donut */}
+        <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-xs lg:col-span-5">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-[Manrope] text-sm font-bold text-[#173f4a]">Student Performance</h3>
+              <p className="text-[11px] text-slate-500">Quiz mastery distribution</p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {perfView === 'list' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTeacherCsv(
+                      'teacher-student-performance.csv',
+                      ['Band', 'Students', 'Share %'],
+                      bands.map((b) => [b.name, b.value, bandTotal > 0 ? `${Math.round((b.value / bandTotal) * 100)}%` : '0%']),
+                    )
+                  }
+                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 hover:border-[#0B7A75] hover:text-[#0B7A75]"
+                >
+                  <Download size={12} /> CSV
+                </button>
+              )}
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setPerfView('chart')}
+                  className={`rounded-md px-2 py-1 ${perfView === 'chart' ? 'bg-white text-[#0B7A75] shadow-xs' : 'text-slate-500'}`}
+                >
+                  Chart
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPerfView('list')}
+                  className={`rounded-md px-2 py-1 ${perfView === 'list' ? 'bg-white text-[#0B7A75] shadow-xs' : 'text-slate-500'}`}
+                >
+                  List
+                </button>
               </div>
-            ))}
+            </div>
+          </div>
+
+          {perfView === 'list' ? (
+            <div className="h-56 overflow-auto rounded-lg border border-slate-100">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2 font-semibold">Band</th>
+                    <th className="px-3 py-2 font-semibold">Students</th>
+                    <th className="px-3 py-2 font-semibold">Share</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {bands.map((b) => (
+                    <tr key={b.name}>
+                      <td className="px-3 py-2 font-medium text-slate-800">{b.name}</td>
+                      <td className="px-3 py-2 font-semibold text-[#0B7A75]">{b.value}</td>
+                      <td className="px-3 py-2 text-slate-600">
+                        {bandTotal > 0 ? Math.round((b.value / bandTotal) * 100) : 0}%
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="grid h-56 grid-cols-1 items-center gap-2 sm:grid-cols-2">
+              <div className="relative isolate h-44 w-full">
+                <div className="pointer-events-none absolute inset-0 z-0 flex flex-col items-center justify-center">
+                  <span className="font-[Manrope] text-lg font-extrabold text-[#173f4a]">{summary.passRate}%</span>
+                  <span className="text-[10px] font-semibold text-slate-500">Pass Rate</span>
+                </div>
+                <ResponsiveContainer width="100%" height="100%" className="relative z-10">
+                  <PieChart>
+                    <Pie
+                      data={bands}
+                      dataKey="value"
+                      nameKey="name"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={46}
+                      outerRadius={66}
+                      paddingAngle={4}
+                      cornerRadius={6}
+                      stroke="none"
+                    >
+                      {bands.map((d) => (
+                        <Cell key={d.name} fill={d.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip wrapperStyle={{ zIndex: 50, pointerEvents: 'none' }} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="space-y-2">
+                {bands.map((d) => (
+                  <div key={d.name} className="flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs">
+                    <span className="flex items-center gap-1.5 font-medium text-slate-700">
+                      <i className="h-2.5 w-2.5 rounded-full" style={{ background: d.color }} />
+                      {d.name}
+                    </span>
+                    <span className="font-bold text-[#173f4a]">{d.value}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Teacher vs Students vs Subjects */}
+        <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-xs lg:col-span-7">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-[Manrope] text-sm font-bold text-[#173f4a]">
+                Subject-wise Students & Quiz Performance
+              </h3>
+              <p className="text-[11px] text-slate-500">Enrolled students vs average quiz score across subjects</p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {subjectView === 'list' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTeacherCsv(
+                      'teacher-subject-breakdown.csv',
+                      ['Subject', 'Students', 'Quizzes', 'Attempts', 'Avg Score %'],
+                      subjectBreakdown.map((s) => [s.name, s.students, s.quizzes, s.attempts, `${s.avgScorePct}%`]),
+                    )
+                  }
+                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 hover:border-[#0B7A75] hover:text-[#0B7A75]"
+                >
+                  <Download size={12} /> CSV
+                </button>
+              )}
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setSubjectView('chart')}
+                  className={`rounded-md px-2 py-1 ${subjectView === 'chart' ? 'bg-white text-[#0B7A75] shadow-xs' : 'text-slate-500'}`}
+                >
+                  Chart
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSubjectView('list')}
+                  className={`rounded-md px-2 py-1 ${subjectView === 'list' ? 'bg-white text-[#0B7A75] shadow-xs' : 'text-slate-500'}`}
+                >
+                  List
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="h-56">
+            {subjectBreakdown.length === 0 ? (
+              <div className="flex h-full items-center justify-center text-xs text-slate-500">
+                No subject data found for the selected filters.
+              </div>
+            ) : subjectView === 'list' ? (
+              <div className="h-full overflow-auto rounded-lg border border-slate-100">
+                <table className="w-full text-left text-xs">
+                  <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-[11px] text-slate-600">
+                    <tr>
+                      <th className="px-3 py-2 font-semibold">Subject</th>
+                      <th className="px-3 py-2 font-semibold">Students</th>
+                      <th className="px-3 py-2 font-semibold">Quizzes</th>
+                      <th className="px-3 py-2 font-semibold">Avg Score</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {subjectBreakdown.map((s) => (
+                      <tr key={s.id}>
+                        <td className="px-3 py-1.5 font-medium text-slate-800">{s.name}</td>
+                        <td className="px-3 py-1.5 font-semibold text-[#0B7A75]">{s.students}</td>
+                        <td className="px-3 py-1.5 text-slate-700">{s.quizzes}</td>
+                        <td className="px-3 py-1.5 font-semibold text-[#2563eb]">{s.avgScorePct}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={subjectBreakdown} margin={{ top: 8, right: 12, left: 0, bottom: 8 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#edf2f0" />
+                  <XAxis
+                    dataKey="name"
+                    tick={{ fontSize: 10, fill: '#64748b' }}
+                    interval={0}
+                    angle={subjectBreakdown.length > 3 ? -30 : 0}
+                    textAnchor={subjectBreakdown.length > 3 ? 'end' : 'middle'}
+                    height={subjectBreakdown.length > 3 ? 58 : 30}
+                    tickFormatter={(v: string) => (v.length > 15 ? `${v.slice(0, 13)}…` : v)}
+                  />
+                  <YAxis tick={{ fontSize: 10, fill: '#64748b' }} allowDecimals={false} />
+                  <Tooltip />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Bar dataKey="students" name="Students" fill="#0B7A75" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="avgScorePct" name="Avg Score %" fill="#2563eb" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Teacher vs Students: My Students Progress & Assessments */}
+      <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5">
+          <div>
+            <h3 className="font-[Manrope] text-sm font-bold text-[#173f4a]">My Students Progress & Assessments</h3>
+            <p className="text-[11px] text-slate-500">Centre-scoped student attendance, quiz scores & lesson progress</p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {studentView === 'list' && (
+              <button
+                type="button"
+                onClick={() =>
+                  downloadTeacherCsv(
+                    'teacher-my-students.csv',
+                    ['Student', 'Code', 'Class', 'Subjects', 'Attendance', 'Quiz Attempts', 'Avg Score %', 'Progress %'],
+                    myStudents.map((s) => [
+                      s.name,
+                      s.studentCode,
+                      s.grade,
+                      s.subjectsCount,
+                      s.attendanceCount,
+                      s.quizAttempts,
+                      `${s.avgScorePct}%`,
+                      `${s.progressPct}%`,
+                    ]),
+                  )
+                }
+                className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:border-[#0B7A75] hover:text-[#0B7A75]"
+              >
+                <Download size={12} /> CSV
+              </button>
+            )}
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setStudentView('chart')}
+                className={`rounded-md px-2 py-1 ${studentView === 'chart' ? 'bg-white text-[#0B7A75] shadow-xs' : 'text-slate-500'}`}
+              >
+                Chart
+              </button>
+              <button
+                type="button"
+                onClick={() => setStudentView('list')}
+                className={`rounded-md px-2 py-1 ${studentView === 'list' ? 'bg-white text-[#0B7A75] shadow-xs' : 'text-slate-500'}`}
+              >
+                List
+              </button>
+            </div>
           </div>
         </div>
 
-        <div className="rounded-2xl border border-[#e5eeec] bg-white p-4 shadow-xs">
-          <h3 className="font-[Manrope] text-sm font-bold text-[#173f4a]">Teacher Training Manuals & SOPs (Odia & English)</h3>
-          <p className="mt-1 text-xs text-[#6f8689]">
-            Bilingual classroom administration guides, annual refresher schedules, and blended-learning SOPs.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <a
-              href="/api/portal/sop/teacher?lang=or"
-              download="SIOS-Teacher-SOP-Odia.pdf"
-              className="rounded-xl border border-[#b9d9d2] bg-[#f8fbfa] px-3 py-2 text-xs font-bold text-[#087ea4] hover:bg-[#eef7f5]"
-            >
-              Odia Teacher SOP (PDF)
-            </a>
-            <a
-              href="/api/portal/sop/teacher?lang=en"
-              download="SIOS-Teacher-SOP-English.pdf"
-              className="rounded-xl border border-[#b9d9d2] bg-[#f8fbfa] px-3 py-2 text-xs font-bold text-[#087ea4] hover:bg-[#eef7f5]"
-            >
-              English Teacher SOP (PDF)
-            </a>
+        {studentView === 'chart' ? (
+          <div className="h-56 p-4">
+            {myStudents.length === 0 ? (
+              <div className="flex h-full items-center justify-center text-xs text-slate-500">No students found.</div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={myStudents.slice(0, 12)} margin={{ top: 8, right: 12, left: 0, bottom: 8 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#edf2f0" />
+                  <XAxis
+                    dataKey="name"
+                    tick={{ fontSize: 10, fill: '#64748b' }}
+                    interval={0}
+                    angle={-25}
+                    textAnchor="end"
+                    height={52}
+                    tickFormatter={(v: string) => (v.length > 14 ? `${v.slice(0, 12)}…` : v)}
+                  />
+                  <YAxis tick={{ fontSize: 10, fill: '#64748b' }} allowDecimals={false} />
+                  <Tooltip />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Bar dataKey="avgScorePct" name="Avg Score %" fill="#0B7A75" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="progressPct" name="Progress %" fill="#2563eb" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 bg-slate-50/70 text-[11px] text-slate-600">
+                <tr>
+                  <th className="px-4 py-2 font-semibold">Student</th>
+                  <th className="px-3 py-2 font-semibold">Class</th>
+                  <th className="px-3 py-2 font-semibold">Subjects</th>
+                  <th className="px-3 py-2 font-semibold">Attendance</th>
+                  <th className="px-3 py-2 font-semibold">Quiz Avg</th>
+                  <th className="px-4 py-2 font-semibold">Progress</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {myStudents.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
+                      No students assigned to this centre yet.
+                    </td>
+                  </tr>
+                ) : (
+                  myStudents.map((st) => (
+                    <tr key={st.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-2">
+                        <div className="font-semibold text-slate-900">{st.name}</div>
+                        <div className="text-[10px] text-slate-500">{st.studentCode}</div>
+                      </td>
+                      <td className="px-3 py-2 text-slate-700">{st.grade}</td>
+                      <td className="px-3 py-2 text-slate-700">{st.subjectsCount}</td>
+                      <td className="px-3 py-2 text-slate-700">{st.attendanceCount}</td>
+                      <td className="px-3 py-2 font-semibold text-[#0B7A75]">
+                        {st.avgScorePct}% <span className="text-[10px] font-normal text-slate-400">({st.quizAttempts})</span>
+                      </td>
+                      <td className="px-4 py-2 font-semibold text-[#2563eb]">{st.progressPct}%</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Bilingual SOPs */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white px-4 py-2.5 shadow-xs">
+        <span className="text-xs font-semibold text-[#173f4a]">Teacher Training Manuals & SOPs (Odia & English)</span>
+        <div className="flex flex-wrap gap-2">
+          <a
+            href="/api/portal/sop/teacher?lang=or"
+            download="SIOS-Teacher-SOP-Odia.pdf"
+            className="rounded-lg border border-[#b9d9d2] bg-[#f8fbfa] px-2.5 py-1 text-xs font-bold text-[#087ea4] hover:bg-[#eef7f5]"
+          >
+            Odia Teacher SOP (PDF)
+          </a>
+          <a
+            href="/api/portal/sop/teacher?lang=en"
+            download="SIOS-Teacher-SOP-English.pdf"
+            className="rounded-lg border border-[#b9d9d2] bg-[#f8fbfa] px-2.5 py-1 text-xs font-bold text-[#087ea4] hover:bg-[#eef7f5]"
+          >
+            English Teacher SOP (PDF)
+          </a>
         </div>
       </div>
     </div>

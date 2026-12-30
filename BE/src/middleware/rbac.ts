@@ -150,6 +150,8 @@ export async function resolveSessionAuth(req: Request): Promise<AuthContext | nu
     }
   }
 
+  await applyUserPermissionOverrides(userRecord.id, permissions)
+
   const activeRoleCode = primary?.role.code ?? 'SIOS_LEARNER'
   const context: AuthContext = {
     userId: userRecord.id,
@@ -163,6 +165,25 @@ export async function resolveSessionAuth(req: Request): Promise<AuthContext | nu
   }
   req.auth = context
   return context
+}
+
+/**
+ * Applies user-specific web permission overrides stored in PortalSyncState (`user-overrides:<userId>`).
+ */
+export async function applyUserPermissionOverrides(
+  userId: string,
+  permissions: Set<string>,
+): Promise<void> {
+  const overrideState = await prisma.portalSyncState
+    .findUnique({ where: { key: `user-overrides:${userId}` } })
+    .catch(() => null)
+  const webOverrides = (overrideState?.metadata as { web?: Record<string, boolean> } | null)?.web
+  if (!webOverrides || typeof webOverrides !== 'object') return
+
+  for (const [code, allowed] of Object.entries(webOverrides)) {
+    if (allowed === true) permissions.add(code)
+    else if (allowed === false) permissions.delete(code)
+  }
 }
 
 /**

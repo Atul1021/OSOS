@@ -41,7 +41,13 @@ export const RFP_PERMISSIONS: PermissionDefinition[] = [
   { module: 'enrolment', screen: 'enrolment-usid', action: 'CREATE', code: 'enrolment:create', description: 'Submit student enrolment & documents' },
   { module: 'enrolment', screen: 'enrolment-usid', action: 'APPROVE', code: 'enrolment:approve', description: 'Verify documents & issue USID' },
   { module: 'enrolment', screen: 'enrolment-usid', action: 'REJECT', code: 'enrolment:reject', description: 'Reject or request revision on enrolment documents' },
-  { module: 'enrolment', screen: 'bse-mapping', action: 'MANAGE', code: 'enrolment:manage', description: 'Bulk onboarding & BSE roll mapping' },
+  { module: 'enrolment', screen: 'bse-mapping', action: 'MANAGE', code: 'enrolment:manage', description: 'Bulk onboarding & legacy BSE roll mapping' },
+
+  // BSE Roll Number Mapping (Administration)
+  { module: 'bse_mapping', screen: 'bse-mapping', action: 'VIEW', code: 'bse_mapping:view', description: 'View BSE Roll Number Mapping screen & mapping history' },
+  { module: 'bse_mapping', screen: 'bse-mapping', action: 'CREATE', code: 'bse_mapping:create', description: 'Enter and save new BSE Roll Numbers against USIDs' },
+  { module: 'bse_mapping', screen: 'bse-mapping', action: 'EDIT', code: 'bse_mapping:edit', description: 'Update existing BSE Roll Numbers against USIDs' },
+  { module: 'bse_mapping', screen: 'bse-mapping', action: 'EXPORT', code: 'bse_mapping:export', description: 'Export BSE Roll Number mappings and activity logs' },
 
   // Centres & Schools
   { module: 'schools', screen: 'school-registry', action: 'VIEW', code: 'schools:view', description: 'View SIOS centres & school registry' },
@@ -106,6 +112,7 @@ export const RFP_ROLES: RfPRoleDefinition[] = [
       'users:view', 'users:create', 'users:edit',
       'roles:view', 'roles:edit', 'roles:manage',
       'enrolment:view', 'enrolment:approve', 'enrolment:reject', 'enrolment:manage',
+      'bse_mapping:view', 'bse_mapping:create', 'bse_mapping:edit', 'bse_mapping:export',
       'schools:view', 'schools:create', 'schools:edit', 'schools:manage',
       'content:view', 'content:approve', 'content:reject', 'content:publish',
       'assessments:view',

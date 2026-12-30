@@ -19,6 +19,7 @@ import { govRouter } from './routes/govRoutes.js'
 import { masterRouter } from './routes/masterRoutes.js'
 import { orgRouter } from './routes/orgRoutes.js'
 import { enrolmentRouter } from './routes/enrolmentRoutes.js'
+import { bseMappingRouter } from './routes/bseMappingRoutes.js'
 import { contentRouter } from './routes/contentRoutes.js'
 import { syllabusRouter } from './routes/syllabusRoutes.js'
 import { contentLibraryRouter } from './routes/contentLibraryRoutes.js'
@@ -98,6 +99,7 @@ app.use('/api/gov', govRouter)
 app.use('/api/masters', masterRouter)
 app.use('/api/org', orgRouter)
 app.use('/api/enrolments', enrolmentRouter)
+app.use('/api/bse-mappings', bseMappingRouter)
 app.use('/api/content', contentRouter)
 app.use('/api/syllabus', syllabusRouter)
 app.use('/api/content-library', contentLibraryRouter)

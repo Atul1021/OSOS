@@ -1,4 +1,5 @@
 import { useUiCopy } from '../../i18n/useUiCopy'
+import { SelectDropdown } from '../ui/SelectDropdown'
 import { SuccessToast } from '../ui/SuccessToast'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { apiGet, apiPatch, apiPost } from '../../services/apiClient'
@@ -128,6 +129,7 @@ function iconFor(label: string, i: number): LucideIcon {
     'Question Bank': FileText,
     'Learning Analytics': Activity,
     'School Registry': School,
+    'BSE Roll Number Mapping': ClipboardCheck,
     'Admin Hierarchy': Layers3,
     'Master Management': Database,
     'Role Management': ShieldCheck,
@@ -152,7 +154,7 @@ function iconFor(label: string, i: number): LucideIcon {
 const SIDEBAR_SUBMENUS: Record<string, string[]> = {
   'Access Management': ['User Management', 'Role Management', 'Role Hierarchy', 'Master Management', 'Registration Management', 'SMS Management'],
   Approvals: ['Student Approvals', 'Centre Approvals'],
-  Administration: ['Student Enrolment', 'School Registry'],
+  Administration: ['Student Enrolment', 'BSE Roll Number Mapping', 'School Registry'],
   'District Network': ['School Registry', 'Student Enrolment'],
   'Block Centres': ['School Registry', 'Student Enrolment'],
   'Academics & Programmes': ['Syllabus & Hierarchy', 'Content Library', 'Manage Quizzes', 'Manage Assignments', 'Programmes', 'Teacher Training'],
@@ -186,6 +188,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [dark])
   const language = useAppStore((s) => s.language)
   const session = useAppStore((s) => s.session)
+  const setSession = useAppStore((s) => s.setSession)
+  const [sessionOptions, setSessionOptions] = useState<Array<{ value: string; label: string }>>([])
   const collapsed = useAppStore((s) => s.collapsed)
   const toggleCollapsed = useAppStore((s) => s.toggleCollapsed)
   const mobileMenu = useAppStore((s) => s.mobileMenu)
@@ -245,6 +249,21 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     void fetchLiveNotifications()
   }, [fetchLiveNotifications])
+
+  useEffect(() => {
+    apiGet<{ ok: boolean; items: Array<{ id: string; code: string; name: string }> }>(
+      '/api/masters/academic?subType=ACADEMIC_SESSION&status=ACTIVE&limit=20',
+    )
+      .then((res) => {
+        if (res.ok && res.items?.length) {
+          setSessionOptions([
+            { value: '', label: 'All Sessions' },
+            ...res.items.map((item) => ({ value: item.name, label: item.name })),
+          ])
+        }
+      })
+      .catch(() => {})
+  }, [])
 
   // Synchronize URL base -> active roleId cleanly
   useEffect(() => {
@@ -548,17 +567,17 @@ export function AppShell({ children }: { children: ReactNode }) {
       )}
 
       <div className="main-column">
-        <header className="topbar !justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <header className="topbar z-30 !justify-between gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <button
-              className="icon-button mobile-menu-btn"
+              className="icon-button mobile-menu-btn shrink-0"
               onClick={() => setMobileMenu(true)}
               aria-label={ui('ui.open-menu')}
             >
               <Menu size={20} />
             </button>
 
-            <h1 className="truncate text-base font-bold tracking-tight text-[#173f4a] sm:text-lg">
+            <h1 className="text-sm font-bold leading-snug tracking-tight text-[#173f4a] xl:text-[15px]">
               {isDashboard
                 ? role.category === 'government'
                   ? t(language, 'govDashboardTitle')
@@ -569,15 +588,15 @@ export function AppShell({ children }: { children: ReactNode }) {
 
           <div className="ml-auto flex shrink-0 items-center gap-2">
             {roleId !== 'student' && (
-              <button
-                type="button"
-                className="hidden h-8 items-center gap-1.5 rounded-lg border border-[#dce8e4] bg-white px-2.5 text-xs font-medium text-[#475569] transition hover:border-[#0B7A75]/40 hover:text-[#173f4a] md:inline-flex"
-                onClick={() => setModal('Academic session')}
-              >
-                <CalendarDays size={13} />
-                <span>{displayCopy(session)}</span>
-                <ChevronDown size={12} />
-              </button>
+              <div className="hidden w-48 md:block xl:w-52">
+                <SelectDropdown
+                  size="sm"
+                  value={session}
+                  onChange={setSession}
+                  options={sessionOptions.length > 0 ? sessionOptions : [{ value: session, label: session }]}
+                  placeholder="Session"
+                />
+              </div>
             )}
 
             <button
@@ -585,7 +604,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               onClick={() => setCommandOpen(true)}
             >
               <Search size={14} />
-              <span className="hidden max-w-[130px] truncate sm:inline">{t(language, 'searchPlaceholder')}</span>
+              <span className="hidden max-w-[95px] truncate xl:inline">{t(language, 'searchPlaceholder')}</span>
               <kbd className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#64748b] ring-1 ring-[#dce8e4]">
                 {ui('ui.k')}
               </kbd>

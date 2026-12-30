@@ -41,6 +41,7 @@ function resolveRouteModules(pathname: string): { label: string; modules: string
   if (pathname.includes('student-approvals')) return { label: 'Student Approvals', modules: 'student-approvals' }
   if (pathname.includes('centre-approvals')) return { label: 'Centre Approvals', modules: 'centre-approvals' }
   if (pathname.includes('student-enrolment')) return { label: 'Student Enrolment', modules: 'student-enrolment,enrolment' }
+  if (pathname.includes('bse-mapping')) return { label: 'BSE Roll Number Mapping', modules: 'bse-mapping' }
   if (pathname.includes('school-registry')) return { label: 'School Registry', modules: 'school-registry' }
   if (pathname.includes('syllabus-hierarchy')) {
     return { label: 'Syllabus & Hierarchy', modules: 'syllabus' }
@@ -86,6 +87,9 @@ const ACTION_PHRASES: Record<string, string> = {
   SCHOOL_REGISTRY_UPDATED: 'Updated Study Centre details',
   SCHOOL_CREATED: 'Registered new Study Centre',
   SCHOOL_UPDATED: 'Updated Study Centre details',
+  CREATE_BSE_MAPPING: 'Mapped BSE Roll Number to USID',
+  UPDATE_BSE_MAPPING: 'Updated BSE Roll Number mapping',
+  BULK_SAVE_BSE_MAPPING: 'Bulk saved BSE Roll Number mappings',
   USER_CREATED: 'Created a new user account',
   USER_UPDATED: 'Updated user account details',
   USER_STATUS_TOGGLED: 'Changed user account status',
