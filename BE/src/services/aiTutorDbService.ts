@@ -53,12 +53,25 @@ function normalizeLang(lang?: string): 'EN' | 'HI' | 'OR' {
   return 'EN'
 }
 
-export async function getDbChaptersCatalog(): Promise<DbCatalogChapter[]> {
+export async function getDbChaptersCatalog(userId?: string): Promise<DbCatalogChapter[]> {
+  let enrolledSubjectIds: string[] = []
+  if (userId) {
+    const profile = await prisma.studentProfile.findUnique({
+      where: { userId },
+      select: { subjectMappings: { select: { subjectId: true } } },
+    })
+    enrolledSubjectIds = (profile?.subjectMappings ?? []).map((m) => m.subjectId).filter(Boolean)
+  }
+
+  const subjectFilter = enrolledSubjectIds.length > 0 ? { id: { in: enrolledSubjectIds } } : {}
+  const chapterSubjectFilter = enrolledSubjectIds.length > 0 ? { subjectId: { in: enrolledSubjectIds } } : {}
+
   const [subjects, chapters] = await Promise.all([
     prisma.subject.findMany({
       where: {
         status: 'ACTIVE',
         classMappings: { some: { gradeId: 'grade-10' } },
+        ...subjectFilter,
       },
       orderBy: { name: 'asc' },
       select: {
@@ -72,7 +85,7 @@ export async function getDbChaptersCatalog(): Promise<DbCatalogChapter[]> {
       },
     }),
     prisma.syllabusChapter.findMany({
-      where: { deletedAt: null, status: 'ACTIVE' },
+      where: { deletedAt: null, status: 'ACTIVE', ...chapterSubjectFilter },
       orderBy: [{ subject: { name: 'asc' } }, { displayOrder: 'asc' }],
       include: {
         subject: { select: { id: true, name: true, code: true } },
@@ -88,6 +101,11 @@ export async function getDbChaptersCatalog(): Promise<DbCatalogChapter[]> {
       },
     }),
   ])
+
+  const subjectMaterialCount = new Map<string, number>()
+  for (const s of subjects) {
+    subjectMaterialCount.set(s.id, s.contentItems.length)
+  }
 
   const mappedChapters = chapters.map((ch) => {
     const videosCount = ch.contentItems.filter(
@@ -110,7 +128,7 @@ export async function getDbChaptersCatalog(): Promise<DbCatalogChapter[]> {
         title: t.title,
         status: idx === 0 ? ('Learning' as const) : ('Upcoming' as const),
       })),
-      materialsCount: ch.contentItems.length,
+      materialsCount: ch.contentItems.length > 0 ? ch.contentItems.length : (subjectMaterialCount.get(ch.subject.id) ?? 0),
       videosCount,
       audioCount,
     }
@@ -624,12 +642,12 @@ async function callGroundedLlm(
     contextBlock,
     `<PDF_EXCERPTS>\n${pdfExcerptsBlock}\n</PDF_EXCERPTS>`,
     `Active Language: ${language} (EN=English, HI=Hindi Unicode, OR=Odia Unicode).`,
-    `TEACHING SCENE STRUCTURE (IMPORTANT — always generate EXACTLY 2 or 3 crisp scenes unless answering "not found"):
-- Scene 1 (Visual Idea): Pick the BEST diagram renderer ("concept-map", "scientific-process", "comparison-board", "equation-workspace", "historical-timeline", "sentence-builder", or "reading-passage"). Keep labels SHORT (1–4 words) and details crisp (max 14 words) so cards look clean and never overflow.
-- Scene 2 (PDF Proof / Summary): Use "reading-passage" (quoting a short exact excerpt from <PDF_EXCERPTS> with 1–2 key highlighted phrases) OR "handwritten-board" (3–4 short bullet takeaways strictly from <PDF_EXCERPTS>).
-- Optional Scene 3 (Only if excerpts support a worked example or key comparison): use "equation-workspace", "comparison-board", or "handwritten-board".
-- Each scene's "narration" should sound like a warm real teacher speaking aloud (2–3 natural sentences).
-- Each scene's "shortExplanation" should be 1 crisp takeaway sentence (under 18 words).
+    `TEACHING SCENE STRUCTURE (IMPORTANT — always generate EXACTLY 2 or 3 rich, informative, exam-ready scenes unless answering "not found"):
+- Scene 1 (Visual Concept Diagram): Pick the BEST diagram renderer ("concept-map", "scientific-process", "comparison-board", "equation-workspace", "historical-timeline", "sentence-builder", or "reading-passage"). Give crisp 1–4 word headings and INFORMATIVE details (12–22 words each, packed with real facts/formulas/terms strictly from <PDF_EXCERPTS>).
+- Scene 2 (Detailed Study Notes / PDF Proof): Use "reading-passage" (quoting a key exact excerpt from <PDF_EXCERPTS> with 2 highlighted phrases and concise explanatory notes) OR "handwritten-board" (4–5 clear, exam-ready bullet takeaways with exact definitions, symbols, units, or key points strictly from <PDF_EXCERPTS>).
+- Scene 3 (Worked Example / Quick Revision — include whenever <PDF_EXCERPTS> supports it): use "equation-workspace", "comparison-board", or "handwritten-board" summarizing an example, contrast, or board-exam tip from the text.
+- Each scene's "narration" MUST explicitly walk through what is written on THAT whiteboard scene (naming its heading and each card/bullet/step in natural spoken order), like a real teacher pointing at the board and explaining clearly (2–4 crisp sentences).
+- Each scene's "shortExplanation" should be 1 crisp takeaway sentence (under 20 words).
 - Set "reaction" on each scene from: "explaining", "pointing", "encouraging", "curious".`,
     `Required visualData shapes:
 - "concept-map": { "center": string, "branches": [{ "id": string, "label": string, "detail": string }] } (use 2 or 3 branches — never 1)

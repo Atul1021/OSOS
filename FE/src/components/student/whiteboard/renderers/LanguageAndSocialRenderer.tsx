@@ -54,6 +54,7 @@ export function HistoricalTimelineRenderer({ scene }: { scene: TeachingScene }) 
         return (
           <motion.div
             key={ev.id}
+            data-board-active={active ? 'true' : undefined}
             initial={{ opacity: 0, x: -10 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ delay: idx * 0.12, duration: 0.32 }}
@@ -249,6 +250,7 @@ export function HandwrittenBoardRenderer({ scene }: { scene: TeachingScene }) {
           return (
             <motion.li
               key={ln.id}
+              data-board-active={isHot ? 'true' : undefined}
               initial={{ opacity: 0, x: -12 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ delay: 0.14 + idx * 0.14, duration: 0.3 }}

@@ -301,15 +301,25 @@ export async function testAiProviderConnection(id: string): Promise<{
   let message = ''
   try {
     if (row.provider === 'GEMINI') {
+      const isTts = row.serviceType === 'TTS' || /tts/i.test(row.model)
+      const bodyPayload = isTts
+        ? {
+            contents: [{ parts: [{ text: 'Hello' }] }],
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: row.systemPrompt?.trim() || 'Kore' } } },
+            },
+          }
+        : {
+            contents: [{ role: 'user', parts: [{ text: 'Reply with OK' }] }],
+            generationConfig: { maxOutputTokens: 8 },
+          }
       const res = await fetch(
         `${baseUrl}/models/${encodeURIComponent(row.model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: 'Reply with OK' }] }],
-            generationConfig: { maxOutputTokens: 8 },
-          }),
+          body: JSON.stringify(bodyPayload),
         },
       )
       ok = res.ok

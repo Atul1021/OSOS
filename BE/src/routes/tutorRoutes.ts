@@ -29,8 +29,8 @@ tutorRouter.use((_req, res, next) => {
 
 tutorRouter.use(requireAuth)
 
-tutorRouter.get('/chapters', async (_req, res) => {
-  const chapters = await getDbChaptersCatalog()
+tutorRouter.get('/chapters', async (req, res) => {
+  const chapters = await getDbChaptersCatalog(req.auth?.userId)
   res.json({ ok: true, chapters })
 })
 

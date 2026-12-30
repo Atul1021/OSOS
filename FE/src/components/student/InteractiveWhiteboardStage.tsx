@@ -1,6 +1,7 @@
 import { useUiCopy } from '../../i18n/useUiCopy'
 import { languageCode, t } from '../../i18n/translations'
 import { useEffect, useRef, useState } from 'react'
+import { motion } from 'framer-motion'
 import {
   CheckCircle2,
   ChevronLeft,
@@ -39,10 +40,14 @@ export function InteractiveWhiteboardStage({
   const [speaking, setSpeaking] = useState(false)
   const [loadingAudio, setLoadingAudio] = useState(false)
   const [mouthLevel, setMouthLevel] = useState<number | null>(null)
+  const [activeItemIdx, setActiveItemIdx] = useState<number | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const audioCtxRef = useRef<AudioContext | null>(null)
   const rafRef = useRef<number | null>(null)
   const prefetchedUrlsRef = useRef<Map<string, string>>(new Map())
+  const stageRef = useRef<HTMLDivElement | null>(null)
+  const tutorRef = useRef<HTMLDivElement | null>(null)
+  const [beamCoords, setBeamCoords] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null)
   const [celebrating, setCelebrating] = useState(false)
   const [reaction, setReaction] = useState<TutorReaction>('idle')
   const [hideTutor, setHideTutor] = useState(false)
@@ -76,6 +81,7 @@ export function InteractiveWhiteboardStage({
     setSpeaking(false)
     setLoadingAudio(false)
     setMouthLevel(null)
+    setActiveItemIdx(null)
   }
 
   useEffect(() => {
@@ -93,9 +99,133 @@ export function InteractiveWhiteboardStage({
 
   const activeScene = scenes[sceneIdx] ?? scenes[0]
 
+  // Ordered items inside the active whiteboard scene with text weights for realistic speech timing
+  const getSceneItems = (scene: typeof activeScene): Array<{ id: string; weight: number }> => {
+    if (!scene?.visualData) return []
+    const vd = scene.visualData as Record<string, unknown>
+    const lists = [vd.branches, vd.stages, vd.steps, vd.lines, vd.rows, vd.events]
+    for (const lst of lists) {
+      if (Array.isArray(lst) && lst.length > 0) {
+        return (lst as Array<Record<string, unknown>>)
+          .map((x) => {
+            const id = typeof x.id === 'string' ? x.id : ''
+            const txt = [x.label, x.title, x.detail, x.text, x.note, x.expression, x.left, x.right]
+              .filter((v) => typeof v === 'string')
+              .join(' ')
+            return { id, weight: Math.max(12, txt.length) }
+          })
+          .filter((x) => Boolean(x.id))
+      }
+    }
+    return []
+  }
+  const sceneItems = getSceneItems(activeScene)
+  const sceneItemIds = sceneItems.map((i) => i.id)
+  const displayedScene =
+    activeScene && activeItemIdx !== null && sceneItemIds[activeItemIdx]
+      ? {
+          ...activeScene,
+          highlightTarget: {
+            ...activeScene.highlightTarget,
+            id: sceneItemIds[activeItemIdx],
+          },
+        }
+      : activeScene
+
+  // Measure live pointer-stick tip -> active highlighted card edge (compensating for html { zoom })
+  useEffect(() => {
+    if (!speaking) {
+      setBeamCoords(null)
+      return
+    }
+    const measure = () => {
+      const stage = stageRef.current
+      const tutor = tutorRef.current
+      if (!stage || !tutor) return
+      const target = stage.querySelector('[data-board-active="true"]') as HTMLElement | null
+      if (!target) {
+        setBeamCoords(null)
+        return
+      }
+      const zoom = parseFloat(window.getComputedStyle(document.documentElement).zoom) || 1
+      const sr = stage.getBoundingClientRect()
+      const tr = tutor.getBoundingClientRect()
+      const cr = target.getBoundingClientRect()
+      const tipX = ((activeCharacter?.pointerTipX ?? 10.6) / 100) * tr.width
+      const tipY = ((activeCharacter?.pointerTipY ?? 23.0) / 100) * tr.height
+      setBeamCoords({
+        x1: (tr.left + tipX - sr.left) / zoom,
+        y1: (tr.top + tipY - sr.top) / zoom,
+        x2: (cr.left + cr.width * 0.5 - sr.left) / zoom,
+        y2: (cr.top - sr.top) / zoom,
+      })
+    }
+    const raf = window.requestAnimationFrame(measure)
+    window.addEventListener('resize', measure)
+    return () => {
+      window.cancelAnimationFrame(raf)
+      window.removeEventListener('resize', measure)
+    }
+  }, [speaking, activeItemIdx, sceneIdx, activeCharacter?.pointerTipX, activeCharacter?.pointerTipY])
+
+  // Build a rich spoken script covering BOTH the whiteboard items AND the explanation
+  const buildSceneSpeechScript = (scene: typeof activeScene): string => {
+    if (!scene) return ''
+    const parts: string[] = []
+    if (scene.sceneTitle) parts.push(`${scene.sceneTitle}.`)
+    if (scene.narration) parts.push(scene.narration)
+
+    const vd = (scene.visualData ?? {}) as Record<string, unknown>
+    const narrationLower = (scene.narration || '').toLowerCase()
+
+    if (Array.isArray(vd.branches)) {
+      const unread = (vd.branches as Array<{ label?: string; detail?: string }>).filter(
+        (b) => b.label && !narrationLower.includes(b.label.toLowerCase()),
+      )
+      if (unread.length > 0) {
+        parts.push(
+          unread
+            .slice(0, 3)
+            .map((b, i) => `Point ${i + 1}: ${b.label}. ${b.detail || ''}`.trim())
+            .join(' '),
+        )
+      }
+    } else if (Array.isArray(vd.lines)) {
+      const unread = (vd.lines as Array<{ text?: string }>).filter(
+        (l) => l.text && !narrationLower.includes(l.text.slice(0, 18).toLowerCase()),
+      )
+      if (unread.length > 0) {
+        parts.push(unread.slice(0, 3).map((l) => l.text).join('. '))
+      }
+    } else if (Array.isArray(vd.stages)) {
+      const unread = (vd.stages as Array<{ title?: string; detail?: string }>).filter(
+        (s) => s.title && !narrationLower.includes(s.title.toLowerCase()),
+      )
+      if (unread.length > 0) {
+        parts.push(unread.slice(0, 3).map((s) => `${s.title}: ${s.detail || ''}`.trim()).join('. '))
+      }
+    } else if (Array.isArray(vd.steps)) {
+      const unread = (vd.steps as Array<{ expression?: string; note?: string }>).filter(
+        (s) => s.expression && !narrationLower.includes(s.expression.slice(0, 12).toLowerCase()),
+      )
+      if (unread.length > 0) {
+        parts.push(unread.slice(0, 3).map((s) => `${s.note || s.expression}`).join('. '))
+      }
+    } else if (typeof vd.passage === 'string' && !narrationLower.includes(vd.passage.slice(0, 20).toLowerCase())) {
+      parts.push(vd.passage.slice(0, 260))
+    }
+
+    if (scene.shortExplanation && !narrationLower.includes(scene.shortExplanation.slice(0, 20).toLowerCase())) {
+      parts.push(scene.shortExplanation)
+    }
+    return parts.join(' ').replace(/\s+/g, ' ').trim().slice(0, 1200)
+  }
+
+  const activeSpeechScript = buildSceneSpeechScript(activeScene)
+
   // Silently pre-warm neural TTS audio in background so clicking Speak plays instantly
   useEffect(() => {
-    const narration = activeScene?.narration?.trim()
+    const narration = activeSpeechScript
     if (!narration) return
     const key = `${activeCharacter?.voiceGender ?? 'FEMALE'}|${activeCharacter?.voiceRate ?? 0.95}|${narration}`
     if (prefetchedUrlsRef.current.has(key)) return
@@ -119,7 +249,7 @@ export function InteractiveWhiteboardStage({
     return () => {
       alive = false
     }
-  }, [activeScene?.narration, activeCharacter?.voiceGender, activeCharacter?.voiceRate])
+  }, [activeSpeechScript, activeCharacter?.voiceGender, activeCharacter?.voiceRate])
 
   if (!activeScene) return null
 
@@ -185,6 +315,20 @@ export function InteractiveWhiteboardStage({
           }
           const rms = Math.sqrt(sum / bins.length)
           setMouthLevel(Math.min(1, rms * 4.5))
+          if (audioRef.current.duration && Number.isFinite(audioRef.current.duration) && sceneItems.length > 0) {
+            const pct = Math.min(0.999, audioRef.current.currentTime / audioRef.current.duration)
+            const totalW = sceneItems.reduce((acc, it) => acc + it.weight, 0) || 1
+            let accW = 0
+            let chosen = sceneItems.length - 1
+            for (let i = 0; i < sceneItems.length; i += 1) {
+              accW += sceneItems[i].weight
+              if (pct <= accW / totalW) {
+                chosen = i
+                break
+              }
+            }
+            setActiveItemIdx(chosen)
+          }
           rafRef.current = window.requestAnimationFrame(pump)
         }
         audio.onplay = () => {
@@ -236,17 +380,18 @@ export function InteractiveWhiteboardStage({
 
       {/* Primary Visual Teaching Stage with Animated Pointer-Stick Teacher */}
       <div
+        ref={stageRef}
         className="relative flex min-h-[250px] flex-1 items-end gap-2 overflow-hidden rounded-2xl border border-[#dcebe6] bg-white p-3.5 shadow-xs"
         style={{
           backgroundImage: 'radial-gradient(#d5e6e1 1px, transparent 1px)',
           backgroundSize: '18px 18px',
         }}
       >
-        <div className="min-w-0 flex-1 self-stretch">
-          <VisualRendererRegistry scene={activeScene} />
+        <div className="relative z-10 min-w-0 flex-1 self-stretch">
+          <VisualRendererRegistry scene={displayedScene} />
         </div>
 
-        <div className="hidden shrink-0 self-end sm:block">
+        <div ref={tutorRef} className="relative z-10 hidden shrink-0 self-end sm:block">
           <TutorPresenter
             language={language}
             speaking={speaking}
@@ -259,6 +404,41 @@ export function InteractiveWhiteboardStage({
             onToggleHide={() => setHideTutor(!hideTutor)}
           />
         </div>
+
+        {/* Pure-SVG curved overhead arc from stick tip -> top-center of active card (never crosses text!) */}
+        {speaking && beamCoords && (
+          <svg className="pointer-events-none absolute inset-0 z-20 hidden h-full w-full overflow-visible sm:block">
+            <motion.path
+              animate={{
+                d: `M ${beamCoords.x1} ${beamCoords.y1} Q ${(beamCoords.x1 + beamCoords.x2) / 2} ${Math.max(4, Math.min(beamCoords.y1, beamCoords.y2) - 44)} ${beamCoords.x2} ${beamCoords.y2}`,
+              }}
+              transition={{ type: 'spring', stiffness: 130, damping: 20 }}
+              fill="none"
+              stroke="#0B7A75"
+              strokeWidth="2"
+              strokeDasharray="4 4"
+              strokeOpacity="0.65"
+            />
+            <motion.circle
+              animate={{ cx: beamCoords.x2, cy: beamCoords.y2, r: [5, 8.5, 5] }}
+              transition={{
+                cx: { type: 'spring', stiffness: 130, damping: 20 },
+                cy: { type: 'spring', stiffness: 130, damping: 20 },
+                r: { repeat: Infinity, duration: 1.2 },
+              }}
+              fill="#00bfa6"
+              fillOpacity="0.28"
+              stroke="#0B7A75"
+              strokeWidth="1.8"
+            />
+            <motion.circle
+              animate={{ cx: beamCoords.x2, cy: beamCoords.y2 }}
+              transition={{ type: 'spring', stiffness: 130, damping: 20 }}
+              r="3"
+              fill="#0B7A75"
+            />
+          </svg>
+        )}
       </div>
 
       {/* Slim Single-Row Explanation & Narrate Strip */}
@@ -278,7 +458,7 @@ export function InteractiveWhiteboardStage({
           )}
           <button
             type="button"
-            onClick={() => speakText(activeScene.narration)}
+            onClick={() => speakText(activeSpeechScript)}
             className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
               speaking
                 ? 'bg-[#087ea4] text-white'
@@ -294,7 +474,7 @@ export function InteractiveWhiteboardStage({
             ) : (
               <Volume2 size={12} />
             )}
-            {speaking ? label('pause') : loadingAudio ? 'Loading…' : label('speak')}
+            {speaking ? label('pause') : loadingAudio ? label('loadingAudio') : label('speak')}
           </button>
         </div>
       </div>
@@ -324,7 +504,7 @@ export function InteractiveWhiteboardStage({
               onClick={onOpenQuiz}
               className="inline-flex items-center gap-1 rounded-lg bg-[#087ea4] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#066b8c]"
             >
-              <HelpCircle size={12} /> Quiz
+              <HelpCircle size={12} /> {label('quiz')}
             </button>
           )}
           <button

@@ -81,6 +81,7 @@ export function ScientificProcessRenderer({ scene }: { scene: TeachingScene }) {
           return (
             <div key={st.id} className="relative flex items-stretch gap-2">
               <motion.div
+                data-board-active={active ? 'true' : undefined}
                 initial={{ opacity: 0, y: 12, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ delay: idx * 0.14, duration: 0.35, ease: 'easeOut' }}
@@ -208,6 +209,7 @@ export function ConceptMapRenderer({ scene }: { scene: TeachingScene }) {
           return (
             <motion.div
               key={b.id}
+              data-board-active={active ? 'true' : undefined}
               initial={{ opacity: 0, y: 12, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ delay: 0.22 + idx * 0.14, duration: 0.35, ease: 'easeOut' }}

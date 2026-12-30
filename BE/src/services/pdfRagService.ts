@@ -201,11 +201,33 @@ export async function ensureMaterialIndexed(mat: IndexableMaterial): Promise<num
 
 function tokenize(text: string): string[] {
   return text
+    .normalize('NFC')
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    // Preserve Unicode Letters (\p{L}), Combining Marks/Matras (\p{M} for Sanskrit/Hindi/Odia/Telugu/Urdu), and Numbers (\p{N})
+    .replace(/[^\p{L}\p{M}\p{N}\s]+/gu, ' ')
     .split(/\s+/)
     .map((t) => t.trim())
     .filter((t) => t.length >= 2 && !STOP_WORDS.has(t))
+}
+
+function isPureAscii(token: string): boolean {
+  return /^[a-z0-9]+$/.test(token)
+}
+
+function countTokenMatches(haystack: string, token: string): number {
+  if (!token || !haystack) return 0
+  if (isPureAscii(token)) {
+    const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return haystack.match(new RegExp(`\\b${escaped}`, 'gi'))?.length ?? 0
+  }
+  // Unicode-safe counting for Sanskrit / Hindi / Odia / Telugu / Urdu (where JS \b fails)
+  let count = 0
+  let pos = 0
+  while ((pos = haystack.indexOf(token, pos)) !== -1) {
+    count += 1
+    pos += token.length
+  }
+  return count
 }
 
 export async function retrieveRelevantPdfChunks(
@@ -238,7 +260,7 @@ export async function retrieveRelevantPdfChunks(
     select: { contentItemId: true, fileName: true, pageNumber: true, content: true },
   })
 
-  const queryLower = query.toLowerCase().trim()
+  const queryLower = query.normalize('NFC').toLowerCase().trim()
   const rawTokens = Array.from(new Set(tokenize(query)))
 
   if (rawTokens.length === 0) {
@@ -254,10 +276,10 @@ export async function retrieveRelevantPdfChunks(
     return { status: 'ok', chunks: starter, availableFiles, indexedCount }
   }
 
-  // Document frequency for IDF weighting
+  // Document frequency for IDF weighting (NFC normalized for consistent Indic/Unicode matching)
   const docCount = allChunks.length
   const df = new Map<string, number>()
-  const lowerContents = allChunks.map((c) => c.content.toLowerCase())
+  const lowerContents = allChunks.map((c) => c.content.normalize('NFC').toLowerCase())
   for (const tok of rawTokens) {
     let hits = 0
     for (const lc of lowerContents) {
@@ -271,6 +293,12 @@ export async function retrieveRelevantPdfChunks(
   for (let i = 0; i < rawTokens.length - 1; i += 1) {
     bigrams.push(`${rawTokens[i]} ${rawTokens[i + 1]}`)
   }
+
+  // Root stems for inflected Sanskrit/Hindi/Odia words (e.g. धर्मेण -> धर्म, व्याधिः -> व्याधि)
+  const nonAsciiStems = rawTokens
+    .filter((t) => !isPureAscii(t) && t.length >= 4)
+    .map((t) => t.slice(0, Math.min(t.length - 1, 5)))
+    .filter((s) => s.length >= 3)
 
   const scored: RetrievedChunk[] = []
   for (let i = 0; i < allChunks.length; i += 1) {
@@ -288,13 +316,20 @@ export async function retrieveRelevantPdfChunks(
     for (const tok of rawTokens) {
       const freq = df.get(tok) ?? 0
       if (freq === 0) continue
-      const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      const re = new RegExp(`\\b${escaped}`, 'gi')
-      const matches = lc.match(re)
-      if (matches && matches.length > 0) {
+      const hitCount = countTokenMatches(lc, tok)
+      if (hitCount > 0) {
         matchedTerms += 1
         const idf = Math.log(1 + docCount / (1 + freq))
-        score += idf * (1 + Math.log(matches.length))
+        score += idf * (1 + Math.log(hitCount))
+      }
+    }
+    if (matchedTerms === 0 && nonAsciiStems.length > 0) {
+      for (const stem of nonAsciiStems) {
+        const hitCount = countTokenMatches(lc, stem)
+        if (hitCount > 0) {
+          matchedTerms += 0.75
+          score += 1.2 * (1 + Math.log(hitCount))
+        }
       }
     }
 

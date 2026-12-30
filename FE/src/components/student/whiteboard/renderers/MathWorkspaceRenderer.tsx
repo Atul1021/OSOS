@@ -163,6 +163,7 @@ export function EquationWorkspaceRenderer({ scene }: { scene: TeachingScene }) {
         return (
           <motion.div
             key={st.id}
+            data-board-active={active ? 'true' : undefined}
             initial={{ opacity: 0, x: -10 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ delay: 0.16 + idx * 0.14, duration: 0.3 }}

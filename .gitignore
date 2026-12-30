@@ -25,3 +25,4 @@ coverage/
 
 # Uploaded runtime files
 BE/data/uploads/
+BE/data/cache/

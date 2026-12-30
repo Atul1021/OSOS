@@ -514,13 +514,13 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
             <SelectDropdown
               size="sm"
               searchable
-              searchPlaceholder="Search subject…"
+              searchPlaceholder={t(language, 'board.searchSubject')}
               value={
                 activeCatalogItem?.subject ??
                 liveChapterMatch?.subjectName ??
                 (catalog.find((c) => c.id === chapterKey)?.subject || '')
               }
-              placeholder="Select Subject"
+              placeholder={t(language, 'board.selectSubject')}
               options={Array.from(
                 (catalog.length > 0 ? catalog : Object.values(CHAPTERS)).reduce((acc, c) => {
                   const mats = 'materialsCount' in c ? Number((c as { materialsCount?: number }).materialsCount ?? 0) : 0
@@ -554,12 +554,12 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
             onChange={(e) => setLanguage(languageCode(e.target.value))}
             className="rounded-md border border-[#e5eeec] bg-white px-1.5 py-1 text-[11px] font-semibold text-[#173f4a] outline-none"
           >
-            {LANGUAGES.map((code) => <option key={code} value={code} lang={code}>{displayCopy(LANGUAGE_LABELS[code])}</option>)}
+            {LANGUAGES.map((code) => <option key={code} value={code} lang={code}>{LANGUAGE_LABELS[code]}</option>)}
           </select>
           <button
             type="button"
             onClick={() => void openHistory()}
-            title="Chat History"
+            title={t(language, 'board.chatHistory')}
             className={`inline-flex h-7 w-7 items-center justify-center rounded-md border transition ${
               historyOpen
                 ? 'border-[#0B7A75] bg-[#eef8f6] text-[#0B7A75]'
@@ -571,16 +571,16 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
           <button
             type="button"
             onClick={handleResetChat}
-            title="New Session"
+            title={t(language, 'board.newSession')}
             className="inline-flex h-7 items-center gap-1 rounded-md border border-[#dcebe6] bg-[#f4faf9] px-2 text-[11px] font-semibold text-[#0B7A75] hover:bg-[#e5f5f1]"
           >
             <Plus size={13} />
-            <span className="hidden sm:inline">New</span>
+            <span className="hidden sm:inline">{t(language, 'board.newSession')}</span>
           </button>
           <button
             type="button"
             onClick={() => setBoardFullscreen((v) => !v)}
-            title={boardFullscreen ? 'Exit Fullscreen' : 'Fullscreen Workspace'}
+            title={t(language, boardFullscreen ? 'board.exitFullscreenWorkspace' : 'board.fullscreenWorkspace')}
             className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#e5eeec] text-[#5b7477] hover:bg-[#f4f9f7] hover:text-[#0B7A75]"
           >
             {boardFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
@@ -599,7 +599,7 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
         {historyOpen && (
           <div className="absolute top-full right-3 z-50 mt-1 w-80 overflow-hidden rounded-xl border border-[#dce8e4] bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-[#edf2ef] bg-[#f7fbfa] px-3 py-2">
-              <span className="text-[11px] font-bold text-[#173f4a]">Recent Sessions</span>
+              <span className="text-[11px] font-bold text-[#173f4a]">{t(language, 'board.recentSessions')}</span>
               <button
                 type="button"
                 onClick={() => setHistoryOpen(false)}
@@ -612,7 +612,7 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
               {historyLoading ? (
                 <div className="px-3 py-6 text-center text-xs text-[#6f8689]">Loading history…</div>
               ) : historyItems.length === 0 ? (
-                <div className="px-3 py-6 text-center text-xs text-[#6f8689]">No saved sessions yet.</div>
+                <div className="px-3 py-6 text-center text-xs text-[#6f8689]">{t(language, 'board.noSavedSessions')}</div>
               ) : (
                 historyItems.map((item) => (
                   <button

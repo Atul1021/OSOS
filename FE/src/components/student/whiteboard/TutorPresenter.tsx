@@ -70,17 +70,53 @@ export function TutorPresenter({
   const activeChar = character ?? DEFAULT_FALLBACK_CHARACTER
   const [blinking, setBlinking] = useState(false)
   const [mouthOpen, setMouthOpen] = useState(false)
+  const [pointingHigh, setPointingHigh] = useState(false)
+
+  // Pointing arm gesture frame (available for both Ms. Ananya and Mr. Arjun animated sets)
+  const pointImageUrl =
+    activeChar.idleImageUrl === '/sios-teacher.jpg'
+      ? '/sios-teacher-point.jpg'
+      : activeChar.idleImageUrl === '/sios-teacher-male.jpg'
+        ? '/sios-teacher-male-point.jpg'
+        : null
 
   // Preload animation frames so swaps are 100% instant & flicker-free
   useEffect(() => {
-    const urls = [activeChar.idleImageUrl, activeChar.blinkImageUrl, activeChar.talkImageUrl].filter(
-      (u): u is string => Boolean(u),
-    )
+    const urls = [
+      activeChar.idleImageUrl,
+      activeChar.blinkImageUrl,
+      activeChar.talkImageUrl,
+      pointImageUrl,
+    ].filter((u): u is string => Boolean(u))
     urls.forEach((url) => {
       const img = new Image()
       img.src = url
     })
-  }, [activeChar.idleImageUrl, activeChar.blinkImageUrl, activeChar.talkImageUrl])
+  }, [activeChar.idleImageUrl, activeChar.blinkImageUrl, activeChar.talkImageUrl, pointImageUrl])
+
+  // Raise & lower pointer arm naturally while actively speaking/explaining
+  useEffect(() => {
+    if (!speaking || !pointImageUrl) {
+      setPointingHigh(false)
+      return
+    }
+    setPointingHigh(true)
+    let alive = true
+    let timerId: number | undefined
+    const cycle = () => {
+      const wait = 1600 + Math.random() * 1400
+      timerId = window.setTimeout(() => {
+        if (!alive) return
+        setPointingHigh((prev) => !prev)
+        cycle()
+      }, wait)
+    }
+    cycle()
+    return () => {
+      alive = false
+      if (timerId) window.clearTimeout(timerId)
+    }
+  }, [speaking, pointImageUrl])
 
   // Natural blinking every 3.0 - 5.2 seconds when blink frame is available
   useEffect(() => {
@@ -158,9 +194,10 @@ export function TutorPresenter({
     )
   }
 
-  // Layer priority: blink > talk > idle
+  // Layer priority: blink > real-time lip-sync (pointing frame has arm raised + open talking mouth) > idle
   const showBlink = Boolean(blinking && activeChar.blinkImageUrl && activeChar.mode !== 'STATIC_IMAGE')
-  const showTalk = Boolean(!showBlink && mouthOpen && speaking && activeChar.talkImageUrl && activeChar.mode !== 'STATIC_IMAGE')
+  const showPoint = Boolean(!showBlink && speaking && mouthOpen && pointingHigh && pointImageUrl && activeChar.mode !== 'STATIC_IMAGE')
+  const showTalk = Boolean(!showBlink && speaking && mouthOpen && !showPoint && activeChar.talkImageUrl && activeChar.mode !== 'STATIC_IMAGE')
 
   const effectiveReaction: TutorReaction = celebrating
     ? 'celebrating'
@@ -250,9 +287,22 @@ export function TutorPresenter({
           alt={activeChar.name}
           draggable={false}
           className={`pointer-events-none block h-auto w-full object-contain mix-blend-multiply ${
-            showBlink || showTalk ? 'opacity-0' : 'opacity-100'
+            showBlink || showTalk || showPoint ? 'opacity-0' : 'opacity-100'
           }`}
         />
+
+        {/* Raised pointing arm gesture frame (smooth hand/stick motion while explaining) */}
+        {pointImageUrl && (
+          <img
+            src={pointImageUrl}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            className={`pointer-events-none absolute inset-0 block h-full w-full object-contain mix-blend-multiply ${
+              showPoint ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+        )}
 
         {/* Talking mouth frame (stacked directly over base for 0ms flicker-free swap) */}
         {activeChar.talkImageUrl && (
