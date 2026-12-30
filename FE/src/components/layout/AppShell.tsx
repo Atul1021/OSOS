@@ -47,7 +47,6 @@ import {
   UploadCloud,
   UserCheck,
   Users,
-  X,
   type LucideIcon,
 } from 'lucide-react'
 import { getRoleById, getRoleByPath, routeForLink } from '../../config/roles'
@@ -92,6 +91,7 @@ function iconFor(label: string, i: number): LucideIcon {
     'Oral Reading (ORF)': BookOpenCheck,
     'Manage Assessments': FileText,
     Homework: BookOpenCheck,
+    'Assignment / Homework': BookOpenCheck,
     'ORF Evaluation': Activity,
     'My Learning': BookOpen,
     Syllabus: Layers3,
@@ -150,7 +150,7 @@ function iconFor(label: string, i: number): LucideIcon {
 }
 
 const SIDEBAR_SUBMENUS: Record<string, string[]> = {
-  'Access Management': ['User Management', 'Role Management', 'Role Hierarchy', 'Master Management', 'Registration Management', 'SMS Management'],
+  'Access Management': ['User Management', 'Role Management', 'Role Hierarchy', 'Master Management', 'Registration Management', 'SMS Management', 'AI Management'],
   Approvals: ['Student Approvals', 'Centre Approvals'],
   Administration: ['Student Enrolment', 'School Registry'],
   'District Network': ['School Registry', 'Student Enrolment'],
@@ -163,7 +163,7 @@ const SIDEBAR_SUBMENUS: Record<string, string[]> = {
   'Audit & Compliance': ['Audit Trails', 'Data Quality', 'MIS Reports'],
   'My Learning': ['Syllabus', 'Study Materials'],
   'AI Study Studio': ['AI Tutor', 'Playground', 'Flashcards', 'Mindmap', 'Comic'],
-  'Quizzes & Homework': ['Quizzes', 'Homework'],
+  'Quizzes & Homework': ['Quizzes', 'Assignment / Homework'],
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -288,7 +288,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     ? role.category === 'government'
       ? 'Executive Dashboard'
       : 'Overview'
-    : titleCase(decodeURIComponent(segment))
+    : segment === 'ai-tutor'
+      ? 'AI Tutor'
+      : segment === 'homework'
+        ? 'Assignment / Homework'
+        : titleCase(decodeURIComponent(segment))
 
   const translateCurrentPage = (label: string) => {
     const titleKeys: Record<string, string> = {
@@ -332,7 +336,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className={`app-shell ${dark ? 'dark-mode' : ''}`}>
+    <div
+      className={`app-shell ${dark ? 'dark-mode' : ''}`}
+      style={
+        roleId === 'student' && isLearningBoard
+          ? { height: 'calc(100dvh / 1.28)', overflow: 'hidden' }
+          : undefined
+      }
+    >
       <aside className={`sidebar ${collapsed ? 'is-collapsed' : ''} ${mobileMenu ? 'mobile-open' : ''}`}>
         <div className="brand-row">
           <button
@@ -581,7 +592,14 @@ export function AppShell({ children }: { children: ReactNode }) {
         />
       )}
 
-      <div className="main-column">
+      <div
+        className="main-column"
+        style={
+          roleId === 'student' && isLearningBoard
+            ? { height: '100%', minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }
+            : undefined
+        }
+      >
         <header className="topbar !justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
@@ -630,6 +648,20 @@ export function AppShell({ children }: { children: ReactNode }) {
               <kbd className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#64748b] ring-1 ring-[#dce8e4]">
                 {ui('ui.k')}
               </kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAssistantOpen(!assistantOpen)}
+              aria-label={ui('ui.open-ai-assistant')}
+              title={ui('ui.open-ai-assistant')}
+              className={`no-print inline-flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+                assistantOpen
+                  ? 'border-[#0B7A75] bg-[#0B7A75] text-white'
+                  : 'border-[#c8e6de] bg-[#eef8f6] text-[#0B7A75] hover:bg-[#dff2ee]'
+              }`}
+            >
+              <Sparkles size={15} />
             </button>
 
             <div className="relative">
@@ -767,24 +799,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           className="page-content"
           style={
             roleId === 'student' && isLearningBoard
-              ? { padding: 0, display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden', height: 'calc((100vh / 1.28) - 58px)' }
+              ? { padding: 0, display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }
               : undefined
           }
         >
           {children}
         </main>
       </div>
-
-      {/* Floating Round AI Assistant Button (bottom-right) */}
-      <button
-        type="button"
-        onClick={() => setAssistantOpen(!assistantOpen)}
-        aria-label={ui('ui.open-ai-assistant')}
-        title={ui('ui.open-ai-assistant')}
-        className="no-print fixed right-5 bottom-5 z-40 inline-flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-[#0B7A75] to-[#0891b2] text-white shadow-lg ring-4 ring-white/80 transition hover:scale-105 hover:shadow-xl active:scale-95"
-      >
-        {assistantOpen ? <X size={20} /> : <Sparkles size={20} />}
-      </button>
 
       <AnimatePresence>
         {assistantOpen && (

@@ -2749,6 +2749,7 @@ model ContentItem {
   versions         ContentVersion[]
   learningOutcomes ContentLearningOutcome[]
   progressRecords  ContentItemProgress[]
+  textChunks       ContentTextChunk[]
   updatedBy   String?
 
 
@@ -3011,4 +3012,123 @@ model ContentItemProgress {
   @@unique([contentItemId, userId])
   @@index([userId, lessonStatus])
   @@index([contentItemId])
+}
+
+model ContentTextChunk {
+  id            String   @id @default(cuid())
+  contentItemId String
+  fileName      String
+  pageNumber    Int
+  chunkIndex    Int
+  content       String
+  createdAt     DateTime @default(now())
+
+  contentItem ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+
+  @@index([contentItemId, pageNumber])
+}
+
+model AiTutorSession {
+  id           String   @id @default(cuid())
+  userId       String
+  chapterId    String
+  subjectName  String   @default("")
+  chapterTitle String   @default("")
+  currentTopic String   @default("")
+  language     String   @default("EN")
+  progress     Int      @default(0)
+  whiteboard   Json?
+  createdBy    String?
+  updatedBy    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  messages AiTutorMessage[]
+  flags    AiTutorFlag[]
+
+  @@unique([userId, chapterId, language, currentTopic])
+  @@index([userId, updatedAt])
+  @@index([chapterId])
+}
+
+model AiTutorMessage {
+  id        String   @id @default(cuid())
+  sessionId String
+  role      String   // ai, student
+  text      String
+  sources   Json?
+  flagged   Boolean  @default(false)
+  createdBy String?
+  createdAt DateTime @default(now())
+
+  session AiTutorSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  flags   AiTutorFlag[]
+
+  @@index([sessionId, createdAt])
+}
+
+model AiTutorFlag {
+  id        String   @id @default(cuid())
+  sessionId String
+  messageId String?
+  userId    String
+  chapterId String
+  reason    String   @default("Student flagged response")
+  createdBy String?
+  createdAt DateTime @default(now())
+
+  session AiTutorSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  message AiTutorMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([chapterId])
+}
+
+model AiProviderConfig {
+  id              String       @id @default(cuid())
+  name            String
+  provider        String       // GEMINI, OPENAI, OPENROUTER, ANTHROPIC, OLLAMA, CUSTOM
+  serviceType     String       @default("TUTOR_LLM") // TUTOR_LLM, ASR, TTS, EMBEDDING
+  model           String
+  baseUrl         String?
+  apiKeyEncrypted String?
+  temperature     Float        @default(0.4)
+  maxTokens       Int          @default(2048)
+  systemPrompt    String?
+  isActive        Boolean      @default(false)
+  status          RecordStatus @default(ACTIVE)
+  lastTestedAt    DateTime?
+  lastTestStatus  String?      // OK, FAILED
+  lastTestMessage String?
+  createdBy       String?
+  updatedBy       String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@index([serviceType, isActive])
+  @@index([provider])
+}
+
+model AiTutorCharacter {
+  id            String   @id @default(cuid())
+  name          String
+  roleLabel     String   @default("Class X Teacher")
+  mode          String   @default("ANIMATED_FRAMES") // ANIMATED_FRAMES, STATIC_IMAGE, RIVE, VIDEO_API
+  idleImageUrl  String
+  blinkImageUrl String?
+  talkImageUrl  String?
+  riveUrl       String?
+  pointerTipX   Float    @default(10.6)
+  pointerTipY   Float    @default(23.0)
+  voiceRate     Float    @default(0.95)
+  voicePitch    Float    @default(1.0)
+  voiceGender   String   @default("FEMALE") // FEMALE, MALE, AUTO
+  isDefault     Boolean  @default(false)
+  isActive      Boolean  @default(true)
+  createdBy     String?
+  updatedBy     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([isActive, isDefault])
 }

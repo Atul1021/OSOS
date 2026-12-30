@@ -89,7 +89,12 @@ async function resolveStudentContext(req: Request): Promise<StudentContext> {
   const userId = req.auth!.userId
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, username: true, email: true },
+    select: {
+      id: true,
+      username: true,
+      email: true,
+      profile: { select: { firstName: true, lastName: true, displayName: true } },
+    },
   })
 
   const profile = await prisma.studentProfile.findFirst({
@@ -110,7 +115,68 @@ async function resolveStudentContext(req: Request): Promise<StudentContext> {
   })
 
   const activeEnrolment = profile?.enrollments[0]
-  const gradeId = activeEnrolment?.gradeId ?? profile?.subjectMappings[0]?.gradeId ?? null
+  let gradeId = activeEnrolment?.gradeId ?? profile?.subjectMappings[0]?.gradeId ?? null
+  let gradeName = activeEnrolment?.grade?.name ?? null
+  if (profile?.courseLevel === 'SECONDARY_X' && (!gradeId || gradeId === 'grade-9')) {
+    const g10 = await prisma.grade.findFirst({ where: { code: 'G10' }, select: { id: true, name: true } })
+    if (g10) {
+      gradeId = g10.id
+      gradeName = g10.name
+    }
+  }
+  if (!gradeName && gradeId) {
+    const g = await prisma.grade.findUnique({ where: { id: gradeId }, select: { name: true } })
+    gradeName = g?.name ?? null
+  }
+  if (!gradeName && profile?.courseLevel) {
+    gradeName =
+      profile.courseLevel === 'SECONDARY_X'
+        ? 'Class X'
+        : profile.courseLevel === 'PREPARATORY'
+          ? 'Preparatory'
+          : profile.courseLevel.replace(/_/g, ' ')
+  }
+
+  let schoolId = activeEnrolment?.schoolId ?? null
+  let schoolName = activeEnrolment?.school?.name ?? null
+  let schoolCode = activeEnrolment?.school?.udiseCode ?? null
+  if (!schoolName && profile?.customFields && typeof profile.customFields === 'object') {
+    const approval = (profile.customFields as Record<string, unknown>)._approval as
+      | { schoolId?: string | null; schoolName?: string | null }
+      | undefined
+    if (approval?.schoolId) {
+      const sch = await prisma.school.findUnique({
+        where: { id: approval.schoolId },
+        select: { id: true, name: true, udiseCode: true },
+      })
+      if (sch) {
+        schoolId = sch.id
+        schoolName = sch.name
+        schoolCode = sch.udiseCode
+      }
+    }
+  }
+  if (!schoolName && profile?.id) {
+    const scopeRow = await prisma.accessScope.findFirst({
+      where: {
+        assignment: { userId },
+        schoolId: { not: null },
+      },
+      select: { schoolId: true },
+    })
+    if (scopeRow?.schoolId) {
+      const sch = await prisma.school.findUnique({
+        where: { id: scopeRow.schoolId },
+        select: { id: true, name: true, udiseCode: true },
+      })
+      if (sch) {
+        schoolId = sch.id
+        schoolName = sch.name
+        schoolCode = sch.udiseCode
+      }
+    }
+  }
+
   const compulsoryMap = new Map<string, boolean>()
   const subjectIds: string[] = []
   for (const m of profile?.subjectMappings ?? []) {
@@ -118,16 +184,23 @@ async function resolveStudentContext(req: Request): Promise<StudentContext> {
     compulsoryMap.set(m.subjectId, m.isCompulsory)
   }
 
+  const realName =
+    user?.profile?.displayName?.trim() ||
+    [user?.profile?.firstName, user?.profile?.lastName].filter(Boolean).join(' ').trim() ||
+    user?.username ||
+    user?.email ||
+    'Student'
+
   return {
     userId,
     studentId: profile?.id ?? null,
-    fullName: profile?.cohortLabel || user?.username || user?.email || 'Student',
+    fullName: realName,
     studentCode: profile?.usid ?? profile?.studentCode ?? null,
     gradeId,
-    gradeName: activeEnrolment?.grade?.name ?? null,
-    schoolId: activeEnrolment?.schoolId ?? null,
-    schoolName: activeEnrolment?.school?.name ?? null,
-    schoolCode: activeEnrolment?.school?.udiseCode ?? null,
+    gradeName,
+    schoolId,
+    schoolName,
+    schoolCode,
     subjectIds,
     compulsoryMap,
   }
@@ -153,9 +226,9 @@ studentRouter.get('/workspace', async (req, res) => {
       ? { id: { in: ctx.subjectIds }, status: 'ACTIVE' as const }
       : ctx.gradeId
         ? {
-            status: 'ACTIVE' as const,
-            classMappings: { some: { gradeId: ctx.gradeId } },
-          }
+          status: 'ACTIVE' as const,
+          classMappings: { some: { gradeId: ctx.gradeId } },
+        }
         : { status: 'ACTIVE' as const }
 
   const [subjects, chapters, outcomes, materials] = await Promise.all([
@@ -217,27 +290,27 @@ studentRouter.get('/workspace', async (req, res) => {
   const progressRows =
     materials.length > 0
       ? await prisma.contentItemProgress.findMany({
-          where: {
-            userId: req.auth!.userId,
-            contentItemId: { in: materials.map((m) => m.id) },
-          },
-          select: {
-            contentItemId: true,
-            scormVersion: true,
-            lessonLocation: true,
-            lessonStatus: true,
-            suspendData: true,
-            scoreRaw: true,
-            lastPositionSec: true,
-            maxPositionSec: true,
-            durationSec: true,
-            progressPct: true,
-            totalTimeSec: true,
-            exitReason: true,
-            completedAt: true,
-            lastAccessedAt: true,
-          },
-        })
+        where: {
+          userId: req.auth!.userId,
+          contentItemId: { in: materials.map((m) => m.id) },
+        },
+        select: {
+          contentItemId: true,
+          scormVersion: true,
+          lessonLocation: true,
+          lessonStatus: true,
+          suspendData: true,
+          scoreRaw: true,
+          lastPositionSec: true,
+          maxPositionSec: true,
+          durationSec: true,
+          progressPct: true,
+          totalTimeSec: true,
+          exitReason: true,
+          completedAt: true,
+          lastAccessedAt: true,
+        },
+      })
       : []
   const progressByItemId = new Map(progressRows.map((p) => [p.contentItemId, p]))
 
@@ -443,11 +516,11 @@ studentRouter.get('/quizzes', async (req, res) => {
     ...(ctx.schoolId ? { OR: [{ schoolId: null }, { schoolId: ctx.schoolId }] } : {}),
     ...(q
       ? {
-          OR: [
-            { title: { contains: q, mode: 'insensitive' as const } },
-            { code: { contains: q, mode: 'insensitive' as const } },
-          ],
-        }
+        OR: [
+          { title: { contains: q, mode: 'insensitive' as const } },
+          { code: { contains: q, mode: 'insensitive' as const } },
+        ],
+      }
       : {}),
   }
 
@@ -641,11 +714,11 @@ studentRouter.get('/assignments', async (req, res) => {
     ...(ctx.schoolId ? { OR: [{ schoolId: null }, { schoolId: ctx.schoolId }] } : {}),
     ...(q
       ? {
-          OR: [
-            { title: { contains: q, mode: 'insensitive' as const } },
-            { code: { contains: q, mode: 'insensitive' as const } },
-          ],
-        }
+        OR: [
+          { title: { contains: q, mode: 'insensitive' as const } },
+          { code: { contains: q, mode: 'insensitive' as const } },
+        ],
+      }
       : {}),
   }
 
@@ -719,9 +792,9 @@ studentRouter.get('/assignments', async (req, res) => {
         questions: hw.questions,
         submission: submission
           ? {
-              ...submission,
-              attachmentPath: undefined,
-            }
+            ...submission,
+            attachmentPath: undefined,
+          }
           : null,
         submissionStatus,
       }
@@ -993,10 +1066,10 @@ studentRouter.get('/progress', async (req, res) => {
   const overallAvgQuiz =
     completedQuizzes > 0
       ? Math.round(
-          quizzes
-            .filter((q) => q.attempts.length > 0)
-            .reduce((acc, q) => acc + (q.attempts[0]?.percentage ?? 0), 0) / completedQuizzes,
-        )
+        quizzes
+          .filter((q) => q.attempts.length > 0)
+          .reduce((acc, q) => acc + (q.attempts[0]?.percentage ?? 0), 0) / completedQuizzes,
+      )
       : 0
 
   res.json({
@@ -1032,17 +1105,17 @@ studentRouter.get('/manage/quizzes', requirePermission('enrolment:view'), async 
     ...(status ? { status } : {}),
     ...(centreScope.isCentreScoped
       ? {
-          ...(centreScope.offeredGradeIds.length > 0 ? { gradeId: { in: centreScope.offeredGradeIds } } : {}),
-          ...(centreScope.offeredSubjectIds.length > 0 ? { subjectId: { in: centreScope.offeredSubjectIds } } : {}),
-        }
+        ...(centreScope.offeredGradeIds.length > 0 ? { gradeId: { in: centreScope.offeredGradeIds } } : {}),
+        ...(centreScope.offeredSubjectIds.length > 0 ? { subjectId: { in: centreScope.offeredSubjectIds } } : {}),
+      }
       : {}),
     ...(q
       ? {
-          OR: [
-            { title: { contains: q, mode: 'insensitive' as const } },
-            { code: { contains: q, mode: 'insensitive' as const } },
-          ],
-        }
+        OR: [
+          { title: { contains: q, mode: 'insensitive' as const } },
+          { code: { contains: q, mode: 'insensitive' as const } },
+        ],
+      }
       : {}),
   }
 
@@ -1190,7 +1263,7 @@ studentRouter.post('/manage/quizzes', requirePermission('enrolment:create'), asy
     const shuffled = [...pool]
     for (let i = shuffled.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1))
-      ;[shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]
+        ;[shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]
     }
     for (const q of shuffled.slice(0, a.count)) {
       const mapped = mapBankQuestion(q)
@@ -1260,13 +1333,13 @@ studentRouter.post('/manage/quizzes', requirePermission('enrolment:create'), asy
                 options: isText
                   ? undefined
                   : {
-                      create: q.options.map((label, idx) => ({
-                        label,
-                        isCorrect: isMulti ? q.correctIndices.includes(idx) : idx === q.correctIndex,
-                        createdBy: req.auth!.userId,
-                        updatedBy: req.auth!.userId,
-                      })),
-                    },
+                    create: q.options.map((label, idx) => ({
+                      label,
+                      isCorrect: isMulti ? q.correctIndices.includes(idx) : idx === q.correctIndex,
+                      createdBy: req.auth!.userId,
+                      updatedBy: req.auth!.userId,
+                    })),
+                  },
               },
             },
           },
@@ -1377,11 +1450,11 @@ studentRouter.get('/manage/question-banks', requirePermission('enrolment:view'),
       ...(subjectId ? { subjectId } : {}),
       ...(q
         ? {
-            OR: [
-              { title: { contains: q, mode: 'insensitive' as const } },
-              { code: { contains: q, mode: 'insensitive' as const } },
-            ],
-          }
+          OR: [
+            { title: { contains: q, mode: 'insensitive' as const } },
+            { code: { contains: q, mode: 'insensitive' as const } },
+          ],
+        }
         : {}),
     },
     orderBy: [{ createdAt: 'desc' }],
@@ -1472,13 +1545,13 @@ studentRouter.get('/manage/questions', requirePermission('enrolment:view'), asyn
     ...(topicId ? { topicId } : {}),
     ...(q || difficulty
       ? {
-          versions: {
-            some: {
-              ...(difficulty ? { difficulty } : {}),
-              ...(q ? { stem: { contains: q, mode: 'insensitive' as const } } : {}),
-            },
+        versions: {
+          some: {
+            ...(difficulty ? { difficulty } : {}),
+            ...(q ? { stem: { contains: q, mode: 'insensitive' as const } } : {}),
           },
-        }
+        },
+      }
       : {}),
   }
 
@@ -1661,13 +1734,13 @@ studentRouter.post('/manage/questions', requirePermission('enrolment:create'), a
           options: isText
             ? undefined
             : {
-                create: parsed.data.options.map((label, idx) => ({
-                  label,
-                  isCorrect: isMulti ? parsed.data.correctIndices.includes(idx) : idx === parsed.data.correctIndex,
-                  createdBy: req.auth!.userId,
-                  updatedBy: req.auth!.userId,
-                })),
-              },
+              create: parsed.data.options.map((label, idx) => ({
+                label,
+                isCorrect: isMulti ? parsed.data.correctIndices.includes(idx) : idx === parsed.data.correctIndex,
+                createdBy: req.auth!.userId,
+                updatedBy: req.auth!.userId,
+              })),
+            },
         },
       },
     },
@@ -1756,13 +1829,13 @@ studentRouter.patch('/manage/questions/:id', requirePermission('enrolment:edit')
           options: isText
             ? undefined
             : {
-                create: parsed.data.options.map((label, idx) => ({
-                  label,
-                  isCorrect: isMulti ? parsed.data.correctIndices.includes(idx) : idx === parsed.data.correctIndex,
-                  createdBy: req.auth!.userId,
-                  updatedBy: req.auth!.userId,
-                })),
-              },
+              create: parsed.data.options.map((label, idx) => ({
+                label,
+                isCorrect: isMulti ? parsed.data.correctIndices.includes(idx) : idx === parsed.data.correctIndex,
+                createdBy: req.auth!.userId,
+                updatedBy: req.auth!.userId,
+              })),
+            },
         },
       },
     },
@@ -1829,59 +1902,59 @@ studentRouter.get(
   '/manage/assignments',
   requireAnyPermission('enrolment:view', 'assessments:manage', 'assessments:view'),
   async (req, res) => {
-  const centreScope = await getCentreOfferedScope(req)
-  const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
-  const gradeId = typeof req.query.gradeId === 'string' ? req.query.gradeId : ''
-  const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId : ''
-  const schoolId = typeof req.query.schoolId === 'string' ? req.query.schoolId : ''
-  const submissionMode = typeof req.query.submissionMode === 'string' ? req.query.submissionMode : ''
-  const status = typeof req.query.status === 'string' ? req.query.status : ''
-  const page = Math.max(1, Number(req.query.page) || 1)
-  const pageSize = Math.min(50, Math.max(1, Number(req.query.pageSize) || 10))
+    const centreScope = await getCentreOfferedScope(req)
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
+    const gradeId = typeof req.query.gradeId === 'string' ? req.query.gradeId : ''
+    const subjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId : ''
+    const schoolId = typeof req.query.schoolId === 'string' ? req.query.schoolId : ''
+    const submissionMode = typeof req.query.submissionMode === 'string' ? req.query.submissionMode : ''
+    const status = typeof req.query.status === 'string' ? req.query.status : ''
+    const page = Math.max(1, Number(req.query.page) || 1)
+    const pageSize = Math.min(50, Math.max(1, Number(req.query.pageSize) || 10))
 
-  const where = {
-    ...(gradeId ? { gradeId } : {}),
-    ...(subjectId ? { subjectId } : {}),
-    ...(schoolId === 'STATEWIDE' ? { schoolId: null } : schoolId ? { schoolId } : {}),
-    ...(submissionMode ? { submissionMode } : {}),
-    ...(status ? { status } : {}),
-    ...(centreScope.isCentreScoped
-      ? {
+    const where = {
+      ...(gradeId ? { gradeId } : {}),
+      ...(subjectId ? { subjectId } : {}),
+      ...(schoolId === 'STATEWIDE' ? { schoolId: null } : schoolId ? { schoolId } : {}),
+      ...(submissionMode ? { submissionMode } : {}),
+      ...(status ? { status } : {}),
+      ...(centreScope.isCentreScoped
+        ? {
           ...(centreScope.offeredGradeIds.length > 0 ? { gradeId: { in: centreScope.offeredGradeIds } } : {}),
           ...(centreScope.offeredSubjectIds.length > 0 ? { subjectId: { in: centreScope.offeredSubjectIds } } : {}),
           ...(centreScope.schoolId ? { OR: [{ schoolId: null }, { schoolId: centreScope.schoolId }] } : {}),
         }
-      : {}),
-    ...(q
-      ? {
+        : {}),
+      ...(q
+        ? {
           OR: [
             { title: { contains: q, mode: 'insensitive' as const } },
             { code: { contains: q, mode: 'insensitive' as const } },
           ],
         }
-      : {}),
-  }
+        : {}),
+    }
 
-  const [total, items] = await Promise.all([
-    prisma.studentHomework.count({ where }),
-    prisma.studentHomework.findMany({
-      where,
-      orderBy: [{ createdAt: 'desc' }],
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-      include: {
-        grade: { select: { id: true, name: true, code: true } },
-        subject: { select: { id: true, name: true, code: true } },
-        chapter: { select: { id: true, title: true } },
-        school: { select: { id: true, name: true, udiseCode: true } },
-        questions: { orderBy: [{ displayOrder: 'asc' }] },
-        _count: { select: { submissions: true } },
-      },
-    }),
-  ])
+    const [total, items] = await Promise.all([
+      prisma.studentHomework.count({ where }),
+      prisma.studentHomework.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: {
+          grade: { select: { id: true, name: true, code: true } },
+          subject: { select: { id: true, name: true, code: true } },
+          chapter: { select: { id: true, title: true } },
+          school: { select: { id: true, name: true, udiseCode: true } },
+          questions: { orderBy: [{ displayOrder: 'asc' }] },
+          _count: { select: { submissions: true } },
+        },
+      }),
+    ])
 
-  res.json({ ok: true, items, total, page, pageSize })
-})
+    res.json({ ok: true, items, total, page, pageSize })
+  })
 
 studentRouter.get('/assignments/:id/file', async (req, res) => {
   const hw = await prisma.studentHomework.findUnique({
@@ -1990,19 +2063,19 @@ studentRouter.post(
         questions:
           parsed.data.questions.length > 0
             ? {
-                create: parsed.data.questions.map((q, idx) => ({
-                  questionType: q.questionType,
-                  displayOrder: idx + 1,
-                  prompt: q.prompt,
-                  options: q.questionType === 'TEXT' ? [] : q.options,
-                  correctIndex: q.correctIndex,
-                  correctIndices: q.questionType === 'MULTI_CHOICE' ? q.correctIndices : undefined,
-                  expectedAnswer: q.questionType === 'TEXT' ? q.expectedAnswer || null : null,
-                  marks: q.marks,
-                  createdBy: req.auth!.userId,
-                  updatedBy: req.auth!.userId,
-                })),
-              }
+              create: parsed.data.questions.map((q, idx) => ({
+                questionType: q.questionType,
+                displayOrder: idx + 1,
+                prompt: q.prompt,
+                options: q.questionType === 'TEXT' ? [] : q.options,
+                correctIndex: q.correctIndex,
+                correctIndices: q.questionType === 'MULTI_CHOICE' ? q.correctIndices : undefined,
+                expectedAnswer: q.questionType === 'TEXT' ? q.expectedAnswer || null : null,
+                marks: q.marks,
+                createdBy: req.auth!.userId,
+                updatedBy: req.auth!.userId,
+              })),
+            }
             : undefined,
       },
       include: {
@@ -2013,16 +2086,16 @@ studentRouter.post(
       },
     })
 
-  await recordAuditEvent({
-    req,
-    action: 'CREATE_ASSIGNMENT',
-    module: 'student-assessments',
-    recordId: created.id,
-    updatedValue: { title: created.title, code: created.code },
-  })
+    await recordAuditEvent({
+      req,
+      action: 'CREATE_ASSIGNMENT',
+      module: 'student-assessments',
+      recordId: created.id,
+      updatedValue: { title: created.title, code: created.code },
+    })
 
-  res.status(201).json({ ok: true, item: created })
-})
+    res.status(201).json({ ok: true, item: created })
+  })
 
 studentRouter.delete('/manage/assignments/:id', requirePermission('enrolment:delete'), async (req, res) => {
   const id = String(req.params.id)

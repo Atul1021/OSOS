@@ -374,5 +374,8 @@ export function routeForLink(role: RoleDefinition, label: string): string {
   ) {
     return `${role.base}/dashboard`
   }
+  if (label === 'Assignment / Homework') {
+    return `${role.base}/homework`
+  }
   return `${role.base}/${slugify(label)}`
 }

@@ -823,9 +823,17 @@ approvalRouter.post('/students/:id/decision', requireAuth, async (req, res) => {
       })
 
       if (schoolId) {
+        const expectedGradeCode =
+          student.courseLevel === 'SECONDARY_X'
+            ? 'G10'
+            : student.courseLevel === 'PREPARATORY'
+              ? 'G9'
+              : null
         const [activeSession, grade] = await Promise.all([
           tx.academicSession.findFirst({ where: { isCurrent: true }, orderBy: { startDate: 'desc' } }),
-          tx.grade.findFirst({ orderBy: { displayOrder: 'asc' } }),
+          (expectedGradeCode
+            ? tx.grade.findFirst({ where: { code: expectedGradeCode } })
+            : null) ?? tx.grade.findFirst({ orderBy: { displayOrder: 'desc' } }),
         ])
         if (activeSession && grade) {
           const existingEnroll = await tx.studentEnrollment.findFirst({
@@ -840,6 +848,11 @@ approvalRouter.post('/students/:id/decision', requireAuth, async (req, res) => {
                 gradeId: grade.id,
                 status: 'ACTIVE',
               },
+            })
+          } else if (existingEnroll.gradeId !== grade.id || existingEnroll.schoolId !== schoolId) {
+            await tx.studentEnrollment.update({
+              where: { id: existingEnroll.id },
+              data: { gradeId: grade.id, schoolId, status: 'ACTIVE' },
             })
           }
         }
