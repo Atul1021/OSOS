@@ -34,6 +34,7 @@ export const SIDEBAR_PERMISSION_MAP: Record<string, string> = {
   'Quizzes & Assignments': 'enrolment:view',
   'Manage Quizzes': 'enrolment:view',
   'Manage Assignments': 'enrolment:view',
+  'Virtual Classroom': 'vc:view',
   Programmes: 'programmes:view',
   'Teacher Training': 'training:view',
   Assessments: 'assessments:view',
@@ -112,6 +113,9 @@ export const ROUTE_PERMISSION_MAP: Record<string, string> = {
   'quizzes-assignments': 'enrolment:view',
   'manage-quizzes': 'enrolment:view',
   'manage-assignments': 'enrolment:view',
+  'virtual-classroom': 'vc:view',
+  attendance: 'attendance:view',
+  'manual-attendance': 'attendance:view',
   'centre-approvals': 'schools:view',
 }
 

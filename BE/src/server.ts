@@ -20,6 +20,8 @@ import { masterRouter } from './routes/masterRoutes.js'
 import { orgRouter } from './routes/orgRoutes.js'
 import { enrolmentRouter } from './routes/enrolmentRoutes.js'
 import { bseMappingRouter } from './routes/bseMappingRoutes.js'
+import { virtualClassroomRouter } from './routes/virtualClassroomRoutes.js'
+import { manualAttendanceRouter } from './routes/manualAttendanceRoutes.js'
 import { contentRouter } from './routes/contentRoutes.js'
 import { syllabusRouter } from './routes/syllabusRoutes.js'
 import { contentLibraryRouter } from './routes/contentLibraryRoutes.js'
@@ -100,6 +102,8 @@ app.use('/api/masters', masterRouter)
 app.use('/api/org', orgRouter)
 app.use('/api/enrolments', enrolmentRouter)
 app.use('/api/bse-mappings', bseMappingRouter)
+app.use('/api/vc', virtualClassroomRouter)
+app.use('/api/manual-attendance', manualAttendanceRouter)
 app.use('/api/content', contentRouter)
 app.use('/api/syllabus', syllabusRouter)
 app.use('/api/content-library', contentLibraryRouter)

@@ -42,6 +42,8 @@ function resolveRouteModules(pathname: string): { label: string; modules: string
   if (pathname.includes('centre-approvals')) return { label: 'Centre Approvals', modules: 'centre-approvals' }
   if (pathname.includes('student-enrolment')) return { label: 'Student Enrolment', modules: 'student-enrolment,enrolment' }
   if (pathname.includes('bse-mapping')) return { label: 'BSE Roll Number Mapping', modules: 'bse-mapping' }
+  if (pathname.includes('virtual-classroom')) return { label: 'Virtual Classroom', modules: 'virtual-classroom' }
+  if (pathname.includes('manual-attendance') || pathname.endsWith('/attendance')) return { label: 'Attendance', modules: 'manual-attendance' }
   if (pathname.includes('school-registry')) return { label: 'School Registry', modules: 'school-registry' }
   if (pathname.includes('syllabus-hierarchy')) {
     return { label: 'Syllabus & Hierarchy', modules: 'syllabus' }
@@ -90,6 +92,12 @@ const ACTION_PHRASES: Record<string, string> = {
   CREATE_BSE_MAPPING: 'Mapped BSE Roll Number to USID',
   UPDATE_BSE_MAPPING: 'Updated BSE Roll Number mapping',
   BULK_SAVE_BSE_MAPPING: 'Bulk saved BSE Roll Number mappings',
+  CREATE_VC_SESSION: 'Scheduled a Virtual Classroom session',
+  UPDATE_VC_SESSION: 'Updated Virtual Classroom session',
+  CANCEL_VC_SESSION: 'Cancelled Virtual Classroom session',
+  DELETE_VC_SESSION: 'Deleted Virtual Classroom session',
+  CREATE_MANUAL_ATTENDANCE: 'Marked manual student attendance',
+  UPDATE_MANUAL_ATTENDANCE: 'Updated manual student attendance',
   USER_CREATED: 'Created a new user account',
   USER_UPDATED: 'Updated user account details',
   USER_STATUS_TOGGLED: 'Changed user account status',

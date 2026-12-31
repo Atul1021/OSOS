@@ -26,7 +26,7 @@ export function SelectDropdown({
   placeholder = 'Select an option',
   disabled = false,
   error,
-  searchable = false,
+  searchable = true,
   searchPlaceholder = 'Search…',
   size = 'md',
   onChange,

@@ -225,7 +225,7 @@ export const ROLES: RoleDefinition[] = [
     groups: [
       {
         label: 'STUDENT',
-        links: ['Home', 'My Learning', 'AI Study Studio', 'Quizzes & Homework', 'My Progress', 'Communication'],
+        links: ['Home', 'My Learning', 'Virtual Classroom', 'AI Study Studio', 'Quizzes & Homework', 'My Progress', 'Communication'],
       },
     ],
     defaultScope: makeScope({
@@ -376,6 +376,12 @@ export function routeForLink(role: RoleDefinition, label: string): string {
   }
   if (label === 'BSE Roll Number Mapping') {
     return `${role.base}/bse-mapping`
+  }
+  if (label === 'Virtual Classroom') {
+    return `${role.base}/virtual-classroom`
+  }
+  if (label === 'Attendance') {
+    return `${role.base}/attendance`
   }
   return `${role.base}/${slugify(label)}`
 }

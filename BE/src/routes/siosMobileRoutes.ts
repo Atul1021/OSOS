@@ -7,6 +7,7 @@ import multer from 'multer'
 import { z } from 'zod'
 import { encryptPii, maskPii } from '../lib/piiCrypto.js'
 import { prisma } from '../lib/prisma.js'
+import { computeEffectiveVcStatus } from './virtualClassroomRoutes.js'
 import { activeSiosRole, mobileSessionPrefix, tokenHash } from '../lib/siosMobileAccess.js'
 import { sendTransactionalSms } from '../services/smsService.js'
 
@@ -343,4 +344,99 @@ siosMobileRouter.post('/enrollments', authLimiter, route(async (req, res) => {
     }
   })
   res.status(201).json(result)
+}))
+
+siosMobileRouter.get('/virtual-classrooms', route(async (req, res) => {
+  const session = await prisma.refreshSession.findFirst({ where: activeSession(req) })
+  if (!session) throw new MobileError(401, 'SIGN_IN_REQUIRED')
+
+  const student = await prisma.studentProfile.findUnique({
+    where: { userId: session.userId },
+    include: {
+      enrollments: { where: { status: 'ACTIVE' }, take: 1, orderBy: { createdAt: 'desc' } },
+      subjectMappings: { select: { subjectId: true } },
+    },
+  })
+
+  if (!student) {
+    res.json({ ok: true, items: [] })
+    return
+  }
+
+  const activeEnrollment = student.enrollments[0]
+  const subjectIds = student.subjectMappings.map((m) => m.subjectId)
+
+  const rows = await prisma.virtualClassroomSession.findMany({
+    where: {
+      status: { not: 'CANCELLED' },
+      ...(activeEnrollment?.gradeId ? { gradeId: activeEnrollment.gradeId } : {}),
+      ...(subjectIds.length > 0 ? { subjectId: { in: subjectIds } } : {}),
+      ...(activeEnrollment?.schoolId
+        ? { OR: [{ schoolId: null }, { schoolId: activeEnrollment.schoolId }] }
+        : {}),
+    },
+    orderBy: [{ sessionDate: 'asc' }, { startTime: 'asc' }],
+    take: 50,
+    include: {
+      course: { select: { title: true } },
+      grade: { select: { name: true } },
+      subject: { select: { name: true } },
+      school: { select: { name: true } },
+    },
+  })
+
+  const items = rows.map((r) => {
+    const effectiveStatus = computeEffectiveVcStatus(r.status, r.sessionDate, r.startTime, r.endTime)
+    return {
+      id: r.id,
+      title: r.title,
+      provider: r.provider,
+      courseTitle: r.course?.title ?? null,
+      gradeName: r.grade.name,
+      subjectName: r.subject.name,
+      centreName: r.school?.name ?? 'All Centres',
+      sessionDate: r.sessionDate.toISOString().slice(0, 10),
+      startTime: r.startTime,
+      endTime: r.endTime,
+      meetingUrl: r.meetingUrl,
+      passcode: r.passcode,
+      status: effectiveStatus,
+      canJoin: effectiveStatus === 'LIVE' || effectiveStatus === 'SCHEDULED',
+    }
+  })
+
+  res.json({ ok: true, items })
+}))
+
+siosMobileRouter.post('/virtual-classrooms/:id/join', route(async (req, res) => {
+  const session = await prisma.refreshSession.findFirst({ where: activeSession(req) })
+  if (!session) throw new MobileError(401, 'SIGN_IN_REQUIRED')
+
+  const vcId = String(req.params.id)
+  const vc = await prisma.virtualClassroomSession.findUnique({ where: { id: vcId } })
+  if (!vc || vc.status === 'CANCELLED') {
+    throw new MobileError(404, 'SESSION_UNAVAILABLE')
+  }
+
+  const student = await prisma.studentProfile.findUnique({
+    where: { userId: session.userId },
+    select: { id: true },
+  })
+
+  await prisma.virtualClassroomAttendance.upsert({
+    where: { sessionId_userId: { sessionId: vcId, userId: session.userId } },
+    create: {
+      sessionId: vcId,
+      userId: session.userId,
+      studentId: student?.id ?? null,
+      platform: 'ANDROID',
+      syncSource: 'PORTAL_JOIN',
+    },
+    update: {
+      joinedAt: new Date(),
+      platform: 'ANDROID',
+    },
+  })
+
+  res.json({ ok: true, meetingUrl: vc.meetingUrl, provider: vc.provider })
 }))

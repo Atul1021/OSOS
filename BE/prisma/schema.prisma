@@ -143,6 +143,11 @@ model User {
   mobileEnrolment     PortalEnrolment?
   bseMappings         BseMapping[]
   bseMappingHistories BseMappingHistory[]
+  vcSessions          VirtualClassroomSession[]
+  vcAttendances       VirtualClassroomAttendance[]
+  vcConnections       VcProviderConnection[]
+  manualAttendances   ManualAttendance[]
+  manualAttHistories  ManualAttendanceHistory[]
   commConfig          Json?
   createdBy   String?
   updatedBy   String?
@@ -483,6 +488,7 @@ model District {
   schools  School[]
   students StudentProfile[]
   bseMappings BseMapping[]
+  manualAttendances ManualAttendance[]
   createdBy   String?
   updatedBy   String?
 
@@ -506,6 +512,7 @@ model Block {
   schools  School[]
   students StudentProfile[]
   bseMappings BseMapping[]
+  manualAttendances ManualAttendance[]
   createdBy   String?
   updatedBy   String?
 
@@ -665,6 +672,8 @@ model School {
   helpdeskTickets       HelpdeskTicket[]
   siosApplications      SiosApplication[]
   bseMappings           BseMapping[]
+  vcSessions            VirtualClassroomSession[]
+  manualAttendances     ManualAttendance[]
   transfersFrom         SchoolTransfer[]             @relation("TransferFrom")
   transfersTo           SchoolTransfer[]             @relation("TransferTo")
 
@@ -758,6 +767,8 @@ model AcademicSession {
   programmes         Programme[]
   contentItems       ContentItem[]
   bseMappings        BseMapping[]
+  vcSessions         VirtualClassroomSession[]
+  manualAttendances  ManualAttendance[]
   createdBy   String?
   updatedBy   String?
 
@@ -816,6 +827,8 @@ model Grade {
   studentHomeworks StudentHomework[]
   questionBanks    QuestionBank[]
   bankQuestions    Question[]
+  vcSessions       VirtualClassroomSession[]
+  manualAttendances ManualAttendance[]
   createdBy        String?
   updatedBy        String?
 }
@@ -891,6 +904,8 @@ model Subject {
   studentHomeworks   StudentHomework[]
   questionBanks      QuestionBank[]
   bankQuestions      Question[]
+  vcSessions         VirtualClassroomSession[]
+  manualAttendances  ManualAttendance[]
 }
 
 model AcademicCalendarEvent {
@@ -986,6 +1001,8 @@ model StudentProfile {
   subjectMappings    StudentSubjectMapping[]
   bseMapping         BseMapping?
   bseMappingHistory  BseMappingHistory[]
+  manualAttendances  ManualAttendance[]
+  manualAttHistory   ManualAttendanceHistory[]
 }
 
 model StudentSubjectMapping {
@@ -1315,6 +1332,7 @@ model Course {
   sections    CourseSection[]
   enrollments CourseEnrollment[]
   assignments Assignment[]
+  vcSessions  VirtualClassroomSession[]
 }
 
 model CourseSection {
@@ -3075,4 +3093,149 @@ model BseMappingHistory {
   @@index([bseMappingId, createdAt])
   @@index([studentId, createdAt])
   @@map("bse_mapping_history")
+}
+
+// ============================================================================
+// VIRTUAL CLASSROOM (VC) & VIDEO CONFERENCING INTEGRATION
+// ============================================================================
+
+model VirtualClassroomSession {
+  id                String   @id @default(cuid())
+  title             String
+  provider          String   // GOOGLE_MEET | ZOOM | MS_TEAMS
+  courseId          String?
+  gradeId           String
+  subjectId         String
+  schoolId          String?
+  academicSessionId String?
+  sessionDate       DateTime
+  startTime         String   // HH:mm (24h IST)
+  endTime           String   // HH:mm (24h IST)
+  meetingUrl        String
+  hostStartUrl      String?
+  externalMeetingId String?
+  passcode          String?
+  generationMode    String   @default("AUTO_API") // AUTO_API | MANUAL_LINK
+  status            String   @default("SCHEDULED") // SCHEDULED | LIVE | COMPLETED | CANCELLED
+  hostUserId        String?
+  hostName          String?
+  createdBy         String?
+  updatedBy         String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  course          Course?                      @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  grade           Grade                        @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  subject         Subject                      @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  school          School?                      @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  academicSession AcademicSession?             @relation(fields: [academicSessionId], references: [id], onDelete: SetNull)
+  hostUser        User?                        @relation(fields: [hostUserId], references: [id], onDelete: SetNull)
+  attendances     VirtualClassroomAttendance[]
+
+  @@index([sessionDate, status])
+  @@index([gradeId, subjectId, status])
+  @@index([courseId, status])
+  @@index([schoolId, status])
+  @@map("virtual_classroom_sessions")
+}
+
+model VirtualClassroomAttendance {
+  id              String    @id @default(cuid())
+  sessionId       String
+  userId          String
+  studentId       String?
+  platform        String    @default("WEB") // WEB | ANDROID
+  joinedAt        DateTime  @default(now())
+  leftAt          DateTime?
+  durationMinutes Int?
+  syncSource      String    @default("PORTAL_JOIN") // PORTAL_JOIN | ZOOM_API | TEAMS_API | MEET_API
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  session VirtualClassroomSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user    User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, userId])
+  @@index([studentId, joinedAt])
+  @@map("virtual_classroom_attendance")
+}
+
+model VcProviderConnection {
+  id                    String    @id @default(cuid())
+  userId                String
+  provider              String    // GOOGLE_MEET | ZOOM | MS_TEAMS
+  accountEmail          String?
+  accessTokenEncrypted  String?
+  refreshTokenEncrypted String?
+  expiresAt             DateTime?
+  status                String    @default("ACTIVE")
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider])
+  @@map("vc_provider_connections")
+}
+
+// ============================================================================
+// MANUAL ATTENDANCE & MODIFICATION HISTORY
+// ============================================================================
+
+model ManualAttendance {
+  id                String   @id @default(cuid())
+  academicSessionId String
+  schoolId          String
+  districtId        String?
+  blockId           String?
+  gradeId           String
+  subjectId         String
+  studentId         String
+  usid              String
+  attendanceDate    DateTime @db.Date
+  status            String   // PRESENT | ABSENT | LEAVE
+  markedById        String?
+  markedByName      String?
+  updatedById       String?
+  updatedByName     String?
+  entryDate         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  academicSession AcademicSession           @relation(fields: [academicSessionId], references: [id], onDelete: Restrict)
+  school          School                    @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  district        District?                 @relation(fields: [districtId], references: [id], onDelete: SetNull)
+  block           Block?                    @relation(fields: [blockId], references: [id], onDelete: SetNull)
+  grade           Grade                     @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  subject         Subject                   @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  student         StudentProfile            @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  markedBy        User?                     @relation(fields: [markedById], references: [id], onDelete: SetNull)
+  history         ManualAttendanceHistory[]
+
+  @@unique([studentId, schoolId, subjectId, attendanceDate])
+  @@index([academicSessionId, schoolId, gradeId, subjectId, attendanceDate])
+  @@index([studentId, attendanceDate])
+  @@map("manual_attendance")
+}
+
+model ManualAttendanceHistory {
+  id             String   @id @default(cuid())
+  attendanceId   String
+  studentId      String
+  usid           String
+  attendanceDate DateTime @db.Date
+  previousStatus String?
+  newStatus      String
+  action         String   // CREATE | UPDATE
+  changedById    String?
+  changedByName  String?
+  changedByRole  String?
+  createdAt      DateTime @default(now())
+
+  attendance ManualAttendance @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+  student    StudentProfile   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  changedBy  User?            @relation(fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([attendanceId, createdAt])
+  @@index([studentId, attendanceDate])
+  @@map("manual_attendance_history")
 }

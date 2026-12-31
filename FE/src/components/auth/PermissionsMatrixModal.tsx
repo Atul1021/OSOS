@@ -78,6 +78,8 @@ const PERMISSION_TREE: ModuleGroup[] = [
           { key: 'programmes', label: 'Programmes', codes: { view: 'programmes:view', create: 'programmes:create', edit: 'programmes:edit', delete: 'programmes:delete' } },
           { key: 'training', label: 'Teacher Training', codes: { view: 'training:view', create: 'training:create', edit: 'training:edit', delete: 'training:delete' } },
           { key: 'assessments', label: 'Assessments & Question Banks', codes: { view: 'assessments:view', create: 'assessments:create', edit: 'assessments:manage', delete: 'assessments:edit' } },
+          { key: 'virtual-classroom', label: 'Virtual Classroom (VC)', codes: { view: 'vc:view', create: 'vc:create', edit: 'vc:edit', delete: 'vc:delete' } },
+          { key: 'manual-attendance', label: 'Attendance', codes: { view: 'attendance:view', create: 'attendance:create', edit: 'attendance:edit', delete: 'attendance:export' } },
         ],
       },
     ],
