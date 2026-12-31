@@ -1,16 +1,19 @@
 import { useUiCopy } from '../../i18n/useUiCopy'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
   Flag,
+  History,
+  Maximize2,
   Mic,
+  Minimize2,
   PanelLeftClose,
   PanelLeftOpen,
   Play,
-  RotateCcw,
+  Plus,
   RotateCw,
   Send,
   Sparkles,
@@ -21,6 +24,7 @@ import { LANGUAGES, LANGUAGE_LABELS, languageCode, t } from '../../i18n/translat
 import { tutorRequest } from '../../services/tutorClient'
 import { fetchStudentWorkspaceApi, type StudentWorkspaceSubject } from '../../services/studentClient'
 import { InteractiveWhiteboardStage, type WhiteboardData } from '../../components/student/InteractiveWhiteboardStage'
+import { SelectDropdown } from '../../components/ui/SelectDropdown'
 
 type TabId = 'tutor' | 'playground' | 'videos' | 'flashcards' | 'mindmap' | 'comic' | 'quizzes' | 'chapters'
 
@@ -140,10 +144,17 @@ interface ApiMessage {
   role: 'ai' | 'student'
   text: string
   flagged?: boolean
+  sources?: Array<{
+    contentItemId: string
+    title: string
+    fileName: string
+    pageNumber: number
+  }>
 }
 
 interface ApiChapterCatalogItem {
   id: string
+  subjectId?: string
   subject: string
   chapter: string
   defaultTopic: string
@@ -158,19 +169,98 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
 
   const [studentSubjects, setStudentSubjects] = useState<StudentWorkspaceSubject[]>([])
   const [catalog, setCatalog] = useState<ApiChapterCatalogItem[]>([])
-  const chapterKey = params.get('chapter') || 'earths-movement'
+  const firstDbChapterId =
+    studentSubjects.find((s) => s.chapters.length > 0)?.chapters[0]?.id ?? catalog[0]?.id ?? ''
+  const chapterKey = params.get('chapter') || firstDbChapterId || 'earths-movement'
   const pack = CHAPTERS[chapterKey] ?? CHAPTERS['earths-movement']
   const liveChapterMatch = studentSubjects
-    .flatMap((s) => s.chapters.map((c) => ({ subjectName: s.name, chapter: c })))
+    .flatMap((s) =>
+      s.chapters.map((c) => ({
+        subjectId: s.id,
+        subjectName: s.name,
+        chapter: c,
+        materials: s.materials.filter((m) => m.chapterId === c.id),
+      })),
+    )
     .find((entry) => entry.chapter.id === chapterKey || entry.chapter.code === chapterKey)
   const activeCatalogItem = catalog.find((c) => c.id === chapterKey)
-  const activeSubject = liveChapterMatch?.subjectName ?? activeCatalogItem?.subject ?? studentSubjects[0]?.name ?? pack.subject
   const activeChapterTitle =
     liveChapterMatch?.chapter.title ?? activeCatalogItem?.chapter ?? studentSubjects[0]?.chapters[0]?.title ?? pack.chapter
   const activeTopics =
-    liveChapterMatch?.chapter.topics.map((t) => ({ title: t.title, status: 'Learning' as const })) ??
-    activeCatalogItem?.topics ??
-    pack.topics
+    liveChapterMatch?.chapter.topics.map((t, idx) => ({
+      title: t.title,
+      status: (idx === 0 ? 'Learning' : 'Upcoming') as 'Done' | 'Learning' | 'Upcoming',
+      description: t.subtopics.length > 0 ? t.subtopics.map((st) => st.title).join(', ') : null,
+    })) ??
+    activeCatalogItem?.topics.map((t) => ({ ...t, description: null as string | null })) ??
+    pack.topics.map((t) => ({ ...t, description: null as string | null }))
+
+  const activeFlashcards = liveChapterMatch
+    ? [
+        {
+          front: liveChapterMatch.chapter.title,
+          back:
+            liveChapterMatch.chapter.description ||
+            `Core chapter in ${liveChapterMatch.subjectName} covering ${activeTopics.map((t) => t.title).join(', ')}.`,
+        },
+        ...liveChapterMatch.chapter.topics.map((t) => ({
+          front: t.title,
+          back:
+            t.subtopics.length > 0
+              ? `Subtopics: ${t.subtopics.map((st) => st.title).join(', ')}`
+              : `Key concept in ${liveChapterMatch.chapter.title} (${liveChapterMatch.subjectName}).`,
+        })),
+        ...liveChapterMatch.materials.slice(0, 3).map((m) => ({
+          front: m.title,
+          back: m.description || `Linked study resource (${m.fileName}) in Study Materials.`,
+        })),
+      ]
+    : pack.flashcards
+
+  const activeVideos = liveChapterMatch
+    ? liveChapterMatch.materials.map((m) => ({
+        id: m.id,
+        title: m.title,
+        duration:
+          m.mimeType.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(m.fileName)
+            ? 'VIDEO'
+            : m.mimeType.startsWith('audio/') || /\.(wav|mp3|ogg|m4a)$/i.test(m.fileName)
+              ? 'AUDIO'
+              : m.mimeType.startsWith('image/') || /\.(png|jpg|jpeg|svg|webp)$/i.test(m.fileName)
+                ? 'IMAGE'
+                : 'PDF',
+        note: m.description || m.fileName,
+      }))
+    : pack.videos.map((v, i) => ({ ...v, id: `demo-${i}` }))
+
+  const activeComicPanels = liveChapterMatch
+    ? [
+        {
+          ep: 'Panel 1',
+          line: `Teacher: "Welcome to ${liveChapterMatch.chapter.title}! Let's explore how it fits into ${liveChapterMatch.subjectName}."`,
+        },
+        {
+          ep: 'Panel 2',
+          line: `Student: "What should I learn first?" — Teacher: "Start with ${activeTopics[0]?.title ?? liveChapterMatch.chapter.title}."`,
+        },
+        {
+          ep: 'Panel 3',
+          line: `Key Idea: ${liveChapterMatch.chapter.description || activeTopics[1]?.description || `Break ${activeTopics[0]?.title ?? liveChapterMatch.chapter.title} into small examples.`}`,
+        },
+        {
+          ep: 'Panel 4',
+          line:
+            liveChapterMatch.materials.length > 0
+              ? `Next Step: Review "${liveChapterMatch.materials[0].title}" in Study Materials and test yourself!`
+              : `Next Step: Ask the AI Tutor a practice question and take the chapter quiz!`,
+        },
+      ]
+    : [
+        { ep: 'Panel 1', line: 'Zara: "Why does the Sun seem to travel across the sky?"' },
+        { ep: 'Panel 2', line: 'Leo: "It is actually Earth spinning West to East!"' },
+        { ep: 'Panel 3', line: 'Capt. Stella: "Half of Earth faces sunlight — that is Day!"' },
+        { ep: 'Panel 4', line: 'Zara: "And when our side turns away, night falls!"' },
+      ]
 
   const [tab, setTab] = useState<TabId>(initialTab)
   useEffect(() => {
@@ -180,19 +270,57 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
   const topicParam = params.get('topic') || undefined
   const [currentTopic, setCurrentTopic] = useState(topicParam ?? (pack.topics[1]?.title ?? pack.topics[0].title))
   const [leftCollapsed, setLeftCollapsed] = useState(false)
+  const [boardFullscreen, setBoardFullscreen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [historyItems, setHistoryItems] = useState<
+    Array<{
+      id: string
+      chapterId: string
+      subject: string
+      chapter: string
+      topic: string
+      language: string
+      messageCount: number
+      lastQuestion: string
+      updatedAt: string
+    }>
+  >([])
+  const [historyLoading, setHistoryLoading] = useState(false)
   const [mobilePane, setMobilePane] = useState<'tutor' | 'whiteboard'>('tutor')
+
+  const openHistory = async () => {
+    const next = !historyOpen
+    setHistoryOpen(next)
+    if (!next) return
+    setHistoryLoading(true)
+    try {
+      const res = await tutorRequest('/api/ai/tutor/history')
+      if (res.ok) {
+        const data = (await res.json()) as { items?: typeof historyItems }
+        setHistoryItems(data.items ?? [])
+      }
+    } finally {
+      setHistoryLoading(false)
+    }
+  }
   const language = useAppStore((state) => state.language)
   const setLanguage = useAppStore((state) => state.setLanguage)
   const boardLang = language.toUpperCase()
   const [messages, setMessages] = useState<ApiMessage[]>([])
+  const chatEndRef = useRef<HTMLDivElement | null>(null)
   const [whiteboard, setWhiteboard] = useState<WhiteboardData | null>(null)
   const [apiError, setApiError] = useState<string | null>(null)
   const [loadingSession, setLoadingSession] = useState(true)
   const [sending, setSending] = useState(false)
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [messages.length, sending])
   const [listening, setListening] = useState(false)
-  const [providerLabel, setProviderLabel] = useState('curriculum-engine')
+  const [providerLabel, setProviderLabel] = useState('unconfigured')
   const [input, setInput] = useState('')
   const [cardIdx, setCardIdx] = useState(0)
+  const safeCardIdx = activeFlashcards.length > 0 ? cardIdx % activeFlashcards.length : 0
   const [flipped, setFlipped] = useState(false)
   const [rotationDeg, setRotationDeg] = useState(45)
   const [quizAnswers, setQuizAnswers] = useState<Record<number, number>>({})
@@ -249,11 +377,6 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
     setQuizAnswers({})
     setQuizSubmitted(false)
     setPinnedNote(null)
-  }
-
-  const switchTopic = (topicTitle: string) => {
-    setParams({ chapter: chapterKey, topic: topicTitle })
-    setCurrentTopic(topicTitle)
   }
 
   const sendMessage = async (text = input) => {
@@ -368,85 +491,157 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white">
-      {/* Compact Full-Width Learning Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5eeec] bg-white px-4 py-2">
-        <div className="flex flex-wrap items-center gap-2">
+    <div
+      className={
+        boardFullscreen
+          ? 'fixed inset-0 z-50 flex flex-col overflow-hidden bg-white'
+          : 'flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white'
+      }
+    >
+      {/* Slim 1-Row Learning Toolbar */}
+      <div className="relative flex flex-wrap items-center justify-between gap-2 border-b border-[#e5eeec] bg-white px-3 py-1.5 lg:flex-nowrap">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
           <button
             type="button"
             onClick={() => navigate('/app/student/dashboard')}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-[#5b7477] hover:bg-[#f2faf7] hover:text-[#087ea4]"
+            className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-semibold text-[#5b7477] hover:bg-[#f2faf7] hover:text-[#087ea4]"
+            title={ui('ui.back')}
           >
-            <ArrowLeft size={12} /> {' '}{ui('ui.back')}
+            <ArrowLeft size={13} />
           </button>
-          <span className="h-3.5 w-px bg-[#e5eeec]" />
-          <span className="rounded-md bg-[#eaf7f2] px-2 py-0.5 text-[10px] font-bold text-[#087ea4]">
-            {displayCopy(activeSubject)}
-          </span>
-          <select
-            value={chapterKey}
-            onChange={(e) => switchChapter(e.target.value)}
-            className="rounded-md border border-[#e5eeec] bg-[#f8fbfa] px-2 py-1 text-[11px] font-bold text-[#173f4a] outline-none"
-          >
-            {(catalog.length > 0 ? catalog : Object.values(CHAPTERS)).map((c) => (
-              <option key={c.id} value={c.id}>
-                {displayCopy(c.subject)} · {displayCopy(c.chapter)}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label={ui('ui.active-topic')}
-            value={currentTopic}
-            onChange={(e) => switchTopic(e.target.value)}
-            className="rounded-md border border-[#e5eeec] bg-white px-2 py-1 text-[11px] font-semibold text-[#173f4a] outline-none"
-          >
-            {activeTopics.map((t) => (
-              <option key={t.title} value={t.title}>
-                {ui('ui.topic')}{' '} {displayCopy(t.title)}
-              </option>
-            ))}
-          </select>
+          <span className="h-3.5 w-px shrink-0 bg-[#e5eeec]" />
+          <div className="w-[210px] shrink-0">
+            <SelectDropdown
+              size="sm"
+              searchable
+              searchPlaceholder={t(language, 'board.searchSubject')}
+              value={
+                activeCatalogItem?.subject ??
+                liveChapterMatch?.subjectName ??
+                (catalog.find((c) => c.id === chapterKey)?.subject || '')
+              }
+              placeholder={t(language, 'board.selectSubject')}
+              options={Array.from(
+                (catalog.length > 0 ? catalog : Object.values(CHAPTERS)).reduce((acc, c) => {
+                  const mats = 'materialsCount' in c ? Number((c as { materialsCount?: number }).materialsCount ?? 0) : 0
+                  const prev = acc.get(c.subject)
+                  if (!prev) {
+                    acc.set(c.subject, {
+                      value: c.subject,
+                      label: displayCopy(c.subject),
+                      hasDot: mats > 0,
+                    })
+                  } else if (mats > 0) {
+                    prev.hasDot = true
+                  }
+                  return acc
+                }, new Map<string, { value: string; label: string; hasDot?: boolean }>()).values(),
+              )}
+              onChange={(subjName) => {
+                const match = (catalog.length > 0 ? catalog : Object.values(CHAPTERS)).find(
+                  (c) => c.subject === subjName,
+                )
+                if (match) switchChapter(match.id)
+              }}
+            />
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <div className="flex items-center gap-1 rounded-full bg-[#f2faf7] px-2.5 py-0.5 text-[11px] font-bold text-[#0f686e]">
-            <Sparkles size={11} className="text-[#087ea4]" />
-            <span>{displayCopy(accuracy)}%</span>
-          </div>
+        <div className="flex shrink-0 items-center gap-1.5">
           <select
             aria-label={t(language, 'selectLanguage')}
             value={language}
             onChange={(e) => setLanguage(languageCode(e.target.value))}
             className="rounded-md border border-[#e5eeec] bg-white px-1.5 py-1 text-[11px] font-semibold text-[#173f4a] outline-none"
           >
-            {LANGUAGES.map((code) => <option key={code} value={code} lang={code}>{displayCopy(LANGUAGE_LABELS[code])}</option>)}
+            {LANGUAGES.map((code) => <option key={code} value={code} lang={code}>{LANGUAGE_LABELS[code]}</option>)}
           </select>
           <button
             type="button"
-            onClick={() => navigate('/app/student/quizzes')}
-            className="rounded-md bg-[#087ea4] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#066b8c]"
+            onClick={() => void openHistory()}
+            title={t(language, 'board.chatHistory')}
+            className={`inline-flex h-7 w-7 items-center justify-center rounded-md border transition ${
+              historyOpen
+                ? 'border-[#0B7A75] bg-[#eef8f6] text-[#0B7A75]'
+                : 'border-[#e5eeec] text-[#5b7477] hover:bg-[#f4f9f7] hover:text-[#0B7A75]'
+            }`}
           >
-            {ui('ui.evaluate-learning')}
+            <History size={13} />
           </button>
           <button
             type="button"
-            onClick={() => {
-              notify(ui('ui.learning-session-whiteboard-state-saved'))
-              navigate('/app/student/dashboard')
-            }}
-            className="rounded-md border border-[#e5eeec] px-2.5 py-1 text-[11px] font-semibold text-[#5b7477] hover:bg-[#f4f9f7]"
+            onClick={handleResetChat}
+            title={t(language, 'board.newSession')}
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-[#dcebe6] bg-[#f4faf9] px-2 text-[11px] font-semibold text-[#0B7A75] hover:bg-[#e5f5f1]"
           >
-            {ui('ui.save-exit')}
+            <Plus size={13} />
+            <span className="hidden sm:inline">{t(language, 'board.newSession')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setBoardFullscreen((v) => !v)}
+            title={t(language, boardFullscreen ? 'board.exitFullscreenWorkspace' : 'board.fullscreenWorkspace')}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#e5eeec] text-[#5b7477] hover:bg-[#f4f9f7] hover:text-[#0B7A75]"
+          >
+            {boardFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
           </button>
           <button
             type="button"
             onClick={() => setLeftCollapsed(!leftCollapsed)}
             title={leftCollapsed ? ui('ui.expand-tutor-panel') : ui('ui.collapse-tutor-panel')}
-            className="hidden rounded-md p-1 text-[#5b7477] hover:bg-[#f4f9f7] lg:inline-flex"
+            className="hidden h-7 w-7 items-center justify-center rounded-md border border-[#e5eeec] text-[#5b7477] hover:bg-[#f4f9f7] lg:inline-flex"
           >
-            {leftCollapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
+            {leftCollapsed ? <PanelLeftOpen size={13} /> : <PanelLeftClose size={13} />}
           </button>
         </div>
+
+        {/* History Popover */}
+        {historyOpen && (
+          <div className="absolute top-full right-3 z-50 mt-1 w-80 overflow-hidden rounded-xl border border-[#dce8e4] bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-[#edf2ef] bg-[#f7fbfa] px-3 py-2">
+              <span className="text-[11px] font-bold text-[#173f4a]">{t(language, 'board.recentSessions')}</span>
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(false)}
+                className="text-[10.5px] font-semibold text-[#6f8689] hover:text-[#0B7A75]"
+              >
+                Close
+              </button>
+            </div>
+            <div className="tutor-scroll max-h-72 divide-y divide-[#f1f6f4] overflow-y-auto">
+              {historyLoading ? (
+                <div className="px-3 py-6 text-center text-xs text-[#6f8689]">Loading history…</div>
+              ) : historyItems.length === 0 ? (
+                <div className="px-3 py-6 text-center text-xs text-[#6f8689]">{t(language, 'board.noSavedSessions')}</div>
+              ) : (
+                historyItems.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setHistoryOpen(false)
+                      setCurrentTopic(item.topic)
+                      switchChapter(item.chapterId)
+                    }}
+                    className="flex w-full flex-col gap-0.5 px-3 py-2 text-left hover:bg-[#f4faf9]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-[11px] font-bold text-[#173f4a]">
+                        {item.subject} · {item.topic}
+                      </span>
+                      <span className="shrink-0 text-[9.5px] text-[#7f979a]">
+                        {new Date(item.updatedAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                    {item.lastQuestion && (
+                      <span className="truncate text-[10.5px] text-[#5b7477]">{item.lastQuestion}</span>
+                    )}
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Mobile Tutor / Whiteboard Switcher */}
@@ -476,25 +671,35 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
         {/* Left Panel: Side Rail + Active Learning Tool */}
         {!leftCollapsed && (
         <div className={`${mobilePane === 'tutor' ? 'flex' : 'hidden lg:flex'} min-h-0 flex-col overflow-hidden border-b border-[#e5eeec] bg-white lg:col-span-5 lg:border-r lg:border-b-0`}>
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto p-4">
+          <div className={`flex min-h-0 min-w-0 flex-1 flex-col p-4 ${tab === 'tutor' ? 'overflow-hidden' : 'tutor-scroll overflow-y-auto'}`}>
             {tab === 'tutor' && (
-              <div className="flex min-h-0 flex-1 flex-col">
-                <div className="mb-2 flex items-center justify-between border-b border-[#edf2ef] pb-2">
-                  <span className="text-[10px] font-bold tracking-wider text-[#087ea4] uppercase">
-                    {ui('ui.shikshiva-ai-tutor-2')}{' '} {displayCopy(providerLabel)}
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                <div className="mb-1.5 flex shrink-0 items-center justify-between border-b border-[#edf2ef] pb-1.5">
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-[#5b7477]">
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        providerLabel === 'unconfigured' || providerLabel === 'curriculum-engine'
+                          ? 'bg-amber-500'
+                          : 'bg-emerald-500'
+                      }`}
+                    />
+                    {providerLabel === 'unconfigured' || providerLabel === 'curriculum-engine'
+                      ? 'AI Key Not Configured'
+                      : providerLabel}
                   </span>
-                  <button
-                    type="button"
-                    onClick={handleResetChat}
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold text-[#6f8689] hover:bg-[#f2faf7] hover:text-[#087ea4]"
-                  >
-                    <RotateCcw size={11} /> {' '}{ui('ui.new-session')}
-                  </button>
                 </div>
 
-                <div className="flex-1 space-y-3 overflow-y-auto pr-1">
+                <div className="tutor-scroll min-h-0 flex-1 space-y-3 overflow-y-auto pr-1.5">
                   {loadingSession && (
                     <div className="text-xs text-[#6f8689]">{ui('ui.loading-saved-learning-session')}</div>
+                  )}
+                  {!loadingSession && providerLabel === 'unconfigured' && messages.length === 0 && (
+                    <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/80 p-4 text-xs leading-relaxed text-amber-900">
+                      <div className="font-bold">AI Tutor is not configured yet</div>
+                      <p className="mt-1 text-amber-800">
+                        Add and activate an API key in <strong>AI Management</strong> (Google Gemini, OpenAI, OpenRouter, Claude, or Ollama) to start live AI tutoring.
+                      </p>
+                    </div>
                   )}
                   {messages.map((m) => (
                     <div
@@ -508,7 +713,24 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
                             : 'border border-[#e6efec] bg-[#f7fbfa] text-[#173f4a]'
                         }`}
                       >
-                        {displayCopy(m.text)}
+                        {displayCopy(m.text)
+                          .split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g)
+                          .map((part, idx) => {
+                            if (part.startsWith('**') && part.endsWith('**')) {
+                              return <strong key={idx} className="font-semibold">{part.slice(2, -2)}</strong>
+                            }
+                            if (part.startsWith('*') && part.endsWith('*')) {
+                              return <em key={idx}>{part.slice(1, -1)}</em>
+                            }
+                            if (part.startsWith('`') && part.endsWith('`')) {
+                              return (
+                                <code key={idx} className="rounded bg-black/5 px-1 py-0.5 font-mono text-[11px]">
+                                  {part.slice(1, -1)}
+                                </code>
+                              )
+                            }
+                            return <span key={idx}>{part}</span>
+                          })}
                       </div>
                       {m.role === 'ai' && (
                         <div className="mt-1 flex items-center gap-2.5">
@@ -535,15 +757,16 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
                   {sending && (
                     <div className="text-[11px] font-medium text-[#087ea4]">{ui('ui.shikshiva-ai-tutor-is-thinking')}</div>
                   )}
+                  <div ref={chatEndRef} />
                 </div>
 
-                <div className="mt-2 flex flex-wrap gap-1.5 pb-2">
-                  {['Explain simply', 'Real-world example', 'Open simulation', 'Quiz me'].map((chip) => (
+                <div className="mt-2 flex shrink-0 items-center gap-1.5 overflow-x-auto pb-2">
+                  {['Explain simply', 'Example', 'Practice', 'Quiz me'].map((chip) => (
                     <button
                       key={chip}
                       type="button"
                       onClick={() => sendMessage(chip)}
-                      className="rounded-full border border-[#dcebe6] bg-[#f6fbf9] px-2.5 py-1 text-[11px] font-medium text-[#087ea4] hover:bg-[#e7f6f1]"
+                      className="shrink-0 rounded-full border border-[#dcebe6] bg-[#f6fbf9] px-2.5 py-1 text-[10.5px] font-medium text-[#0B7A75] hover:bg-[#e7f6f1]"
                     >
                       {displayCopy(chip)}
                     </button>
@@ -551,7 +774,7 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
                 </div>
 
                 <form
-                  className="flex gap-2 border-t border-[#edf2ef] pt-2.5"
+                  className="flex shrink-0 gap-2 border-t border-[#edf2ef] bg-white pt-2.5"
                   onSubmit={(e) => {
                     e.preventDefault()
                     sendMessage()
@@ -571,9 +794,14 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
                   </button>
                   <input
                     value={input}
+                    disabled={providerLabel === 'unconfigured'}
                     onChange={(e) => setInput(e.target.value)}
-                    placeholder={ui('ui.ask-shikshiva-ai-tutor-about-value1', { value1: displayCopy(activeChapterTitle) })}
-                    className="flex-1 rounded-xl border border-[#dce8e5] bg-[#f8fbfa] px-3 py-2 text-xs outline-none focus:border-[#087ea4]"
+                    placeholder={
+                      providerLabel === 'unconfigured'
+                        ? 'Configure an AI key in AI Management to chat'
+                        : ui('ui.ask-shikshiva-ai-tutor-about-value1', { value1: displayCopy(activeChapterTitle) })
+                    }
+                    className="flex-1 rounded-xl border border-[#dce8e5] bg-[#f8fbfa] px-3 py-2 text-xs outline-none focus:border-[#087ea4] disabled:cursor-not-allowed disabled:opacity-60"
                   />
                   <button
                     type="submit"
@@ -627,34 +855,40 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
             {tab === 'videos' && (
               <div className="space-y-2.5">
                 <h3 className="font-[Manrope] text-sm font-bold text-[#173f4a]">{ui('ui.chapter-videos')}</h3>
-                {pack.videos.map((v) => (
-                  <div
-                    key={v.title}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-[#e7eeec] p-3"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="grid h-9 w-9 place-items-center rounded-lg bg-[#eaf7f2] text-[#087ea4]">
-                        <Play size={15} />
-                      </span>
-                      <div>
-                        <div className="text-xs font-bold text-[#173f4a]">{displayCopy(v.title)}</div>
-                        <div className="text-[11px] text-[#758d90]">
-                          {displayCopy(v.duration)} · {displayCopy(v.note)}
+                {activeVideos.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[#dce8e5] bg-[#f8fbfa] p-6 text-center text-xs text-[#5c7376]">
+                    No study materials uploaded for this chapter yet.
+                  </div>
+                ) : (
+                  activeVideos.map((v) => (
+                    <div
+                      key={v.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-[#e7eeec] p-3"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="grid h-9 w-9 place-items-center rounded-lg bg-[#eaf7f2] text-[#087ea4]">
+                          <Play size={15} />
+                        </span>
+                        <div>
+                          <div className="text-xs font-bold text-[#173f4a]">{displayCopy(v.title)}</div>
+                          <div className="text-[11px] text-[#758d90]">
+                            {displayCopy(v.duration)} · {displayCopy(v.note)}
+                          </div>
                         </div>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPinnedNote(v)
+                          notify(ui('ui.pinned-video-to-whiteboard'))
+                        }}
+                        className="rounded-lg border border-[#d6ece5] bg-[#f4fbf8] px-2.5 py-1 text-[11px] font-semibold text-[#087ea4]"
+                      >
+                        {ui('ui.pin-to-board')}
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPinnedNote(v)
-                        notify(ui('ui.pinned-video-to-whiteboard'))
-                      }}
-                      className="rounded-lg border border-[#d6ece5] bg-[#f4fbf8] px-2.5 py-1 text-[11px] font-semibold text-[#087ea4]"
-                    >
-                      {ui('ui.pin-to-board')}
-                    </button>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             )}
 
@@ -662,7 +896,7 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <h3 className="font-[Manrope] text-sm font-bold text-[#173f4a]">
-                    {ui('ui.active-flashcards')}{cardIdx + 1}/{displayCopy(pack.flashcards.length)})
+                    {ui('ui.active-flashcards')}{safeCardIdx + 1}/{displayCopy(activeFlashcards.length)})
                   </h3>
                   <span className="text-[11px] text-[#758d90]">{ui('ui.click-card-to-flip')}</span>
                 </div>
@@ -675,7 +909,7 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
                     {flipped ? ui('ui.definition') : ui('ui.concept')}
                   </span>
                   <div className="font-[Manrope] text-base font-bold text-[#173f4a]">
-                    {flipped ? pack.flashcards[cardIdx].back : pack.flashcards[cardIdx].front}
+                    {flipped ? activeFlashcards[safeCardIdx]?.back : activeFlashcards[safeCardIdx]?.front}
                   </div>
                 </button>
                 <div className="flex justify-between">
@@ -683,7 +917,7 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
                     type="button"
                     onClick={() => {
                       setFlipped(false)
-                      setCardIdx((i) => (i - 1 + pack.flashcards.length) % pack.flashcards.length)
+                      setCardIdx((i) => (i - 1 + activeFlashcards.length) % Math.max(1, activeFlashcards.length))
                     }}
                     className="inline-flex items-center gap-1 rounded-lg border border-[#dce8e5] px-3 py-1.5 text-xs font-semibold text-[#173f4a]"
                   >
@@ -693,7 +927,7 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
                     type="button"
                     onClick={() => {
                       setFlipped(false)
-                      setCardIdx((i) => (i + 1) % pack.flashcards.length)
+                      setCardIdx((i) => (i + 1) % Math.max(1, activeFlashcards.length))
                     }}
                     className="inline-flex items-center gap-1 rounded-lg bg-[#087ea4] px-3 py-1.5 text-xs font-semibold text-white"
                   >
@@ -706,17 +940,20 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
             {tab === 'mindmap' && (
               <div className="space-y-3">
                 <h3 className="font-[Manrope] text-sm font-bold text-[#173f4a]">
-                  {ui('ui.chapter-mindmap')}{' '} {displayCopy(pack.chapter)}
+                  {ui('ui.chapter-mindmap')}{' '} {displayCopy(activeChapterTitle)}
                 </h3>
                 <div className="rounded-2xl border border-[#e7eeec] bg-[#f8fbfa] p-4">
                   <div className="mx-auto w-fit rounded-xl bg-[#087ea4] px-4 py-2 text-xs font-bold text-white">
-                    {displayCopy(pack.chapter)}
+                    {displayCopy(activeChapterTitle)}
                   </div>
                   <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {pack.topics.map((t, i) => (
+                    {activeTopics.map((t, i) => (
                       <div key={t.title} className="rounded-xl border border-[#dcebe6] bg-white p-3">
                         <div className="text-[10px] font-bold text-[#087ea4]">{ui('ui.branch')}{' '} {i + 1}</div>
                         <div className="text-xs font-bold text-[#173f4a]">{displayCopy(t.title)}</div>
+                        {t.description && (
+                          <div className="mt-1 text-[11px] text-[#5c7376]">{t.description}</div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -727,15 +964,10 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
             {tab === 'comic' && (
               <div className="space-y-3">
                 <h3 className="font-[Manrope] text-sm font-bold text-[#173f4a]">
-                  {ui('ui.comic-story-cosmic-explorers')}
+                  Story Mode · {displayCopy(activeChapterTitle)}
                 </h3>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  {[
-                    { ep: 'Panel 1', line: 'Zara: "Why does the Sun seem to travel across the sky?"' },
-                    { ep: 'Panel 2', line: 'Leo: "It is actually Earth spinning West to East!"' },
-                    { ep: 'Panel 3', line: 'Capt. Stella: "Half of Earth faces sunlight — that is Day!"' },
-                    { ep: 'Panel 4', line: 'Zara: "And when our side turns away, night falls!"' },
-                  ].map((p) => (
+                  {activeComicPanels.map((p) => (
                     <div key={p.ep} className="rounded-xl border border-[#e6efec] bg-[#f7fbfa] p-3">
                       <div className="text-[10px] font-bold text-[#087ea4] uppercase">{displayCopy(p.ep)}</div>
                       <p className="mt-1 text-xs text-[#173f4a]">{displayCopy(p.line)}</p>
@@ -813,7 +1045,7 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
                   </div>
                 </div>
                 <div className="space-y-2">
-                  {pack.topics.map((t, idx) => (
+                  {activeTopics.map((t, idx) => (
                     <div
                       key={t.title}
                       className="flex items-center justify-between rounded-xl border border-[#e7eeec] px-3 py-2.5"
@@ -842,20 +1074,12 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
         )}
 
         {/* Right Panel: Persistent Interactive Whiteboard */}
-        <div className={`${mobilePane === 'whiteboard' ? 'flex' : 'hidden lg:flex'} min-h-0 flex-col gap-3 overflow-y-auto bg-[#fbfdfc] p-5 ${leftCollapsed ? 'lg:col-span-12' : 'lg:col-span-7'}`}>
-          <div className="flex items-center justify-between border-b border-[#edf2ef] pb-3">
-            <div>
-              <div className="text-[10px] font-bold tracking-wider text-[#087ea4] uppercase">
-                {ui('ui.interactive-whiteboard-2')}
-              </div>
-              <h2 className="font-[Manrope] text-base font-extrabold text-[#173f4a]">
-                {whiteboard ? whiteboard.title : loadingSession ? ui('ui.loading-whiteboard') : ui('ui.ready-for-your-question')}
-              </h2>
+        <div className={`${mobilePane === 'whiteboard' ? 'flex' : 'hidden lg:flex'} tutor-scroll min-h-0 flex-col gap-2 overflow-y-auto bg-[#fbfdfc] p-3 ${leftCollapsed ? 'lg:col-span-12' : 'lg:col-span-7'}`}>
+          {!whiteboard && (
+            <div className="text-xs font-semibold text-[#5b7477]">
+              {loadingSession ? ui('ui.loading-whiteboard') : ui('ui.ready-for-your-question')}
             </div>
-            <span className="rounded-lg bg-[#f2faf7] px-2.5 py-1 text-[11px] font-semibold text-[#087ea4]">
-              {ui('ui.live-canvas')}
-            </span>
-          </div>
+          )}
 
           {apiError && (
             <div className="rounded-xl border border-[#f5d0c5] bg-[#fff5f2] px-3 py-2 text-xs text-[#b43c3c]">
@@ -876,6 +1100,13 @@ export function LearningBoardPage({ initialTab = 'tutor' }: { initialTab?: TabId
             <InteractiveWhiteboardStage
               whiteboard={whiteboard}
               lang={boardLang}
+              onOpenQuiz={() => {
+                const sid =
+                  activeCatalogItem?.subjectId ??
+                  liveChapterMatch?.subjectId ??
+                  (chapterKey.startsWith('subject:') ? chapterKey.slice('subject:'.length) : '')
+                navigate(sid ? `/app/student/quizzes?subjectId=${encodeURIComponent(sid)}` : '/app/student/quizzes')
+              }}
               onReward={(msg) => {
                 setAccuracy((a) => Math.min(100, a + 5))
                 notify(msg)

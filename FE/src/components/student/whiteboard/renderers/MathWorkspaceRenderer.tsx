@@ -148,26 +148,39 @@ export function EquationWorkspaceRenderer({ scene }: { scene: TeachingScene }) {
   const steps = Array.isArray(data.steps) ? data.steps : []
 
   return (
-    <div className="space-y-2.5 rounded-2xl border border-[#e5eeec] bg-white p-4">
+    <div className="space-y-2.5">
       {data.equation && (
-        <div className="rounded-xl bg-[#102e3a] px-4 py-2.5 font-mono text-sm font-bold text-[#7be0d0]">
+        <motion.div
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="rounded-2xl bg-gradient-to-r from-[#0f3440] to-[#0B7A75] px-4 py-3 text-center font-mono text-sm font-extrabold tracking-wide text-[#fef08a] shadow-sm"
+        >
           {displayCopy(data.equation)}
-        </div>
+        </motion.div>
       )}
       {steps.map((st, idx) => {
         const active = st.id === scene.highlightTarget.id
         return (
-          <div
+          <motion.div
             key={st.id}
-            className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 ${
-              active ? 'border-[#087ea4] bg-[#eaf7f2]' : 'border-[#edf2ef] bg-[#f8fbfa]'
+            data-board-active={active ? 'true' : undefined}
+            initial={{ opacity: 0, x: -10 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ delay: 0.16 + idx * 0.14, duration: 0.3 }}
+            className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 shadow-xs ${
+              active
+                ? 'border-[#0B7A75] bg-[#eaf9f5] ring-2 ring-[#00bfa6]/30'
+                : 'border-[#dcebe6] bg-white'
             }`}
           >
             <span className="font-mono text-xs font-bold text-[#173f4a]">
-              {idx + 1}. {displayCopy(st.expression)}
+              <span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded-md bg-[#0B7A75] font-sans text-[10px] text-white">
+                {idx + 1}
+              </span>
+              {displayCopy(st.expression)}
             </span>
-            <span className="text-[11px] font-medium text-[#5c787b]">{displayCopy(st.note)}</span>
-          </div>
+            <span className="text-[11px] font-medium text-[#4d6e72]">{displayCopy(st.note)}</span>
+          </motion.div>
         )
       })}
     </div>

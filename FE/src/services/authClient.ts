@@ -1,4 +1,4 @@
-import { apiGet, apiPost, apiPostFormData, clearAccessToken } from './apiClient'
+import { apiGet, apiPost, apiPostFormData, clearAccessToken, setAccessToken } from './apiClient'
 
 export interface AuthUserScope {
   geographicLevel: string | null
@@ -192,10 +192,11 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
 }
 
 export async function changePasswordAuth(currentPassword: string, newPassword: string): Promise<AuthUser> {
-  const res = await apiPost<{ ok: true; user: AuthUser }>('/api/auth/change-password', {
+  const res = await apiPost<{ ok: true; accessToken?: string; user: AuthUser }>('/api/auth/change-password', {
     currentPassword,
     newPassword,
   })
+  if (res.accessToken) setAccessToken(res.accessToken)
   return res.user
 }
 

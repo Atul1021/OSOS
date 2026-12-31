@@ -330,7 +330,7 @@ export function StudentMyLearningPage({ initialSection = 'all' }: { initialSecti
             value={selectedSubjectId}
             placeholder={
               initialSection === 'materials'
-                ? `All Subjects (${totalAllMaterials})`
+                ? `All Subjects (${totalAllMaterials} ${totalAllMaterials === 1 ? 'file' : 'files'})`
                 : `All Subjects (${totalAllChapters} ch)`
             }
             options={[
@@ -338,14 +338,14 @@ export function StudentMyLearningPage({ initialSection = 'all' }: { initialSecti
                 value: '',
                 label:
                   initialSection === 'materials'
-                    ? `All Subjects (${totalAllMaterials})`
+                    ? `All Subjects (${totalAllMaterials} ${totalAllMaterials === 1 ? 'file' : 'files'})`
                     : `All Subjects (${totalAllChapters} ch)`,
               },
               ...subjects.map((s) => ({
                 value: s.id,
                 label:
                   initialSection === 'materials'
-                    ? `${s.name} (${s.code}) · ${s.materials.length}`
+                    ? `${s.name} (${s.code}) · ${s.materials.length} ${s.materials.length === 1 ? 'file' : 'files'}`
                     : `${s.name} (${s.code}) · ${s.chapters.length} ch`,
               })),
             ]}
@@ -569,6 +569,16 @@ export function StudentMyLearningPage({ initialSection = 'all' }: { initialSecti
                             title="View study materials for this chapter"
                           >
                             {ch._materialsCount} Materials
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigate(`/app/student/ai-tutor?chapter=${encodeURIComponent(ch.id)}`)
+                            }
+                            className="inline-flex items-center gap-1 rounded-full border border-[#b9ddd6] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#0B7A75] hover:bg-[#eef8f6]"
+                            title="Ask AI Tutor about this chapter"
+                          >
+                            <Sparkles size={10} /> Ask AI
                           </button>
                         </div>
                       </div>
@@ -831,11 +841,17 @@ export function StudentMyLearningPage({ initialSection = 'all' }: { initialSecti
 }
 
 export function StudentAssessmentsPage() {
+  const [searchParams] = useSearchParams()
   const notify = useAppStore((s) => s.notify)
   const [tab, setTab] = useState<'ALL' | 'PENDING' | 'COMPLETED'>('ALL')
   const [subjects, setSubjects] = useState<StudentWorkspaceSubject[]>([])
   const [q, setQ] = useState('')
-  const [subjectFilter, setSubjectFilter] = useState('')
+  const [subjectFilter, setSubjectFilter] = useState(() => searchParams.get('subjectId') || '')
+
+  useEffect(() => {
+    const sid = searchParams.get('subjectId')
+    if (sid) setSubjectFilter(sid)
+  }, [searchParams])
   const [sortBy, setSortBy] = useState<'title' | 'dueDate' | 'createdAt'>('createdAt')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
   const [page, setPage] = useState(1)

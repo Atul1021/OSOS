@@ -15,6 +15,12 @@ export interface ChatMessage {
   text: string
   createdAt: string
   flagged?: boolean
+  sources?: Array<{
+    contentItemId: string
+    title: string
+    fileName: string
+    pageNumber: number
+  }>
 }
 
 export interface WhiteboardState {

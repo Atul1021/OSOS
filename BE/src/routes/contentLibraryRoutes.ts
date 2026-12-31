@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
 import { getCentreOfferedScope } from '../lib/centreScope.js'
 import { recordAuditEvent, requireAuth, requirePermission } from '../middleware/rbac.js'
+import { ensureMaterialIndexed } from '../services/pdfRagService.js'
 
 export const contentLibraryRouter = Router()
 
@@ -401,6 +402,17 @@ contentLibraryRouter.post('/items', requirePermission('content:create'), (req, r
         subject: created.subject.name,
       },
     })
+
+    // Auto-index uploaded PDFs in background so AI Tutor answers instantly on first question
+    if (created.mimeType === 'application/pdf' || /\.pdf$/i.test(created.fileName)) {
+      void ensureMaterialIndexed({
+        id: created.id,
+        title: created.title,
+        fileName: created.fileName,
+        fileUrl: created.fileUrl,
+        mimeType: created.mimeType,
+      }).catch(() => undefined)
+    }
 
     res.status(201).json({ ok: true, item: created })
   })

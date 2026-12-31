@@ -1077,7 +1077,29 @@ authRouter.post('/change-password', async (req, res) => {
   })
 
   const roleId = await resolveUserRole(updated.id)
-  res.json({ ok: true, user: serializeUser(updated, roleId) })
+  const assignments = await prisma.userRoleAssignment.findMany({
+    where: { userId: updated.id, status: 'ACTIVE' },
+    include: { role: { include: { permissions: { include: { permission: true } } } } },
+  })
+  const roleCodes = assignments.map((a) => a.role.code)
+  const permissions = Array.from(
+    new Set(assignments.flatMap((a) => a.role.permissions.map((rp) => rp.permission.code))),
+  )
+  const accessToken = signAccessToken({
+    sub: updated.id,
+    email: updated.email,
+    orgId: assignments[0]?.organizationId ?? DEFAULT_ORG_ID,
+    role: roleCodes[0] ?? 'SIOS_LEARNER',
+  })
+  res.json({
+    ok: true,
+    accessToken,
+    user: {
+      ...serializeUser(updated, roleId),
+      roleCodes,
+      permissions,
+    },
+  })
 })
 
 authRouter.post('/logout', async (req, res) => {
@@ -1395,7 +1417,29 @@ authRouter.patch('/profile', requireAuth, async (req, res) => {
   })
 
   const roleId = await resolveUserRole(updated.id)
-  res.json({ ok: true, user: serializeUser(updated, roleId) })
+  const assignments = await prisma.userRoleAssignment.findMany({
+    where: { userId: updated.id, status: 'ACTIVE' },
+    include: { role: { include: { permissions: { include: { permission: true } } } } },
+  })
+  const roleCodes = assignments.map((a) => a.role.code)
+  const permissions = Array.from(
+    new Set(assignments.flatMap((a) => a.role.permissions.map((rp) => rp.permission.code))),
+  )
+  const accessToken = signAccessToken({
+    sub: updated.id,
+    email: updated.email,
+    orgId: assignments[0]?.organizationId ?? DEFAULT_ORG_ID,
+    role: roleCodes[0] ?? 'SIOS_LEARNER',
+  })
+  res.json({
+    ok: true,
+    accessToken,
+    user: {
+      ...serializeUser(updated, roleId),
+      roleCodes,
+      permissions,
+    },
+  })
 })
 
 /**

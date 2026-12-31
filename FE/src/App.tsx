@@ -19,10 +19,10 @@ import { ContentLibraryPage } from './pages/gov/ContentLibraryPage'
 import { SyllabusHierarchyPage } from './pages/gov/SyllabusHierarchyPage'
 import {
   AdministrationConsolidatedView,
-  AiManagementPage,
   FlnMonitoringPage,
   SchoolsConsolidatedView,
 } from './pages/gov/ConsolidatedPortalViews'
+import { AiManagementPage } from './pages/gov/AiManagementPage'
 import { GovDashboardPage } from './pages/gov/GovDashboardPage'
 import { MasterManagementPage } from './pages/gov/MasterManagementPage'
 import { OperationsPage } from './pages/gov/OperationsPage'

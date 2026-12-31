@@ -74,29 +74,48 @@ export function ScientificProcessRenderer({ scene }: { scene: TeachingScene }) {
   const stages = Array.isArray(data.stages) ? data.stages : []
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {stages.map((st, idx) => {
-        const active = st.id === scene.highlightTarget.id
-        return (
-          <div key={st.id} className="flex items-center gap-2">
-            <motion.div
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: idx * 0.08 }}
-              className={`w-40 rounded-xl border p-3 transition ${
-                active ? 'border-[#087ea4] bg-[#eaf7f2] shadow-sm' : 'border-[#e5eeec] bg-white'
-              }`}
-            >
-              <span className="rounded-full bg-[#087ea4]/10 px-2 py-0.5 text-[9px] font-bold text-[#087ea4]">
-                {st.badge ?? ui('ui.step-value1', { value1: idx + 1 })}
-              </span>
-              <div className="mt-1.5 text-xs font-extrabold text-[#173f4a]">{displayCopy(st.title)}</div>
-              <p className="mt-0.5 text-[11px] text-[#5c787b]">{displayCopy(st.detail)}</p>
-            </motion.div>
-            {idx < stages.length - 1 && <ArrowRight size={14} className="shrink-0 text-[#00bfa6]" />}
-          </div>
-        )
-      })}
+    <div className="relative flex flex-col gap-2 py-1">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-flow-col lg:auto-cols-fr">
+        {stages.map((st, idx) => {
+          const active = st.id === scene.highlightTarget.id
+          return (
+            <div key={st.id} className="relative flex items-stretch gap-2">
+              <motion.div
+                data-board-active={active ? 'true' : undefined}
+                initial={{ opacity: 0, y: 12, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ delay: idx * 0.14, duration: 0.35, ease: 'easeOut' }}
+                className={`relative flex-1 rounded-2xl border p-3.5 shadow-xs transition ${
+                  active
+                    ? 'border-[#0B7A75] bg-gradient-to-br from-[#eaf9f5] to-white ring-2 ring-[#00bfa6]/35'
+                    : 'border-[#dcebe6] bg-white hover:border-[#9fd1c7]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`inline-flex h-5 items-center rounded-full px-2 text-[9.5px] font-extrabold tracking-wide uppercase ${
+                    active ? 'bg-[#0B7A75] text-white' : 'bg-[#eaf6f3] text-[#0B7A75]'
+                  }`}>
+                    {st.badge ?? ui('ui.step-value1', { value1: idx + 1 })}
+                  </span>
+                  <span className="font-mono text-[10px] font-bold text-[#8fb0ab]">0{idx + 1}</span>
+                </div>
+                <div className="mt-2 text-xs font-extrabold text-[#173f4a]">{displayCopy(st.title)}</div>
+                <p className="mt-1 text-[11px] leading-snug text-[#537276]">{displayCopy(st.detail)}</p>
+              </motion.div>
+              {idx < stages.length - 1 && (
+                <motion.div
+                  initial={{ opacity: 0, x: -4 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: idx * 0.14 + 0.1 }}
+                  className="hidden items-center lg:flex"
+                >
+                  <ArrowRight size={15} className="shrink-0 text-[#0B7A75]" />
+                </motion.div>
+              )}
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }
@@ -108,25 +127,106 @@ export function ConceptMapRenderer({ scene }: { scene: TeachingScene }) {
     branches?: { id: string; label: string; detail: string }[]
   }
   const branches = Array.isArray(data.branches) ? data.branches : []
+  const count = branches.length
+
+  const accents = [
+    { ring: '#0B7A75', bg: 'from-[#edf9f6] to-white', badge: 'bg-[#0B7A75] text-white' },
+    { ring: '#087EA4', bg: 'from-[#edf6fa] to-white', badge: 'bg-[#087EA4] text-white' },
+    { ring: '#0E9F8B', bg: 'from-[#eefaf8] to-white', badge: 'bg-[#0E9F8B] text-white' },
+    { ring: '#1F6F8B', bg: 'from-[#eef5f8] to-white', badge: 'bg-[#1F6F8B] text-white' },
+  ]
+
+  // Compute balanced branch x-anchor percentages for clean animated SVG connectors
+  const branchAnchors = branches.map((_, idx) => {
+    if (count === 1) return 50
+    if (count === 2) return idx === 0 ? 25 : 75
+    if (count === 3) return [17, 50, 83][idx]
+    return ((idx + 0.5) / count) * 100
+  })
+
+  const gridColsClass =
+    count === 1
+      ? 'grid-cols-1 max-w-sm mx-auto'
+      : count === 2
+        ? 'grid-cols-1 sm:grid-cols-2'
+        : count === 3
+          ? 'grid-cols-1 sm:grid-cols-3'
+          : 'grid-cols-1 sm:grid-cols-2'
 
   return (
-    <div className="rounded-2xl border border-[#e5eeec] bg-[#f8fbfa] p-4">
-      <div className="mx-auto w-fit rounded-xl bg-[#087ea4] px-4 py-2 text-xs font-extrabold text-white shadow-xs">
-        {data.center ?? scene.sceneTitle}
-      </div>
-      <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        {branches.map((b) => {
+    <div className="flex flex-col items-center py-1">
+      {/* Central Hub Node */}
+      <motion.div
+        initial={{ opacity: 0, scale: 0.9 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.35, ease: 'easeOut' }}
+        className="relative z-10 inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-[#0B7A75] to-[#087EA4] px-5 py-2.5 text-center text-xs font-extrabold text-white shadow-[0_6px_18px_rgba(11,122,117,0.28)]"
+      >
+        <span className="h-2 w-2 animate-pulse rounded-full bg-[#7be0d0]" />
+        <span>{displayCopy(data.center ?? scene.sceneTitle)}</span>
+      </motion.div>
+
+      {/* Animated Curved SVG Connectors (desktop balanced tree) */}
+      {count > 0 && count <= 3 && (
+        <svg viewBox="0 0 100 18" preserveAspectRatio="none" className="hidden h-10 w-full overflow-visible sm:block">
+          {branchAnchors.map((x, idx) => {
+            const pathD = `M 50 0 C 50 10, ${x} 8, ${x} 18`
+            const isActive = branches[idx]?.id === scene.highlightTarget.id
+            return (
+              <g key={branches[idx]?.id ?? idx}>
+                <motion.path
+                  d={pathD}
+                  fill="none"
+                  stroke={isActive ? '#0B7A75' : '#b7d7d0'}
+                  strokeWidth={isActive ? 1.1 : 0.75}
+                  initial={{ pathLength: 0, opacity: 0 }}
+                  animate={{ pathLength: 1, opacity: 1 }}
+                  transition={{ duration: 0.55, delay: 0.12 + idx * 0.1, ease: 'easeOut' }}
+                />
+                <motion.circle
+                  cx={x}
+                  cy="17.5"
+                  r="1.35"
+                  fill={isActive ? '#00bfa6' : '#0B7A75'}
+                  initial={{ scale: 0, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ delay: 0.5 + idx * 0.1 }}
+                />
+              </g>
+            )
+          })}
+        </svg>
+      )}
+      {count > 3 && (
+        <div className="h-4 w-0.5 bg-gradient-to-b from-[#0B7A75] to-[#b7d7d0]" />
+      )}
+
+      {/* Balanced Branch Cards (no orphan bottom-left box!) */}
+      <div className={`grid w-full gap-2.5 ${gridColsClass} ${count <= 3 ? 'mt-2 sm:mt-0' : ''}`}>
+        {branches.map((b, idx) => {
           const active = b.id === scene.highlightTarget.id
+          const accent = accents[idx % accents.length]
           return (
-            <div
+            <motion.div
               key={b.id}
-              className={`rounded-xl border p-3 transition ${
-                active ? 'border-[#087ea4] bg-[#eaf7f2]' : 'border-[#dcebe6] bg-white'
+              data-board-active={active ? 'true' : undefined}
+              initial={{ opacity: 0, y: 12, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ delay: 0.22 + idx * 0.14, duration: 0.35, ease: 'easeOut' }}
+              className={`relative min-w-0 overflow-hidden rounded-2xl border bg-gradient-to-b ${accent.bg} p-2.5 shadow-xs transition ${
+                active
+                  ? 'border-[#0B7A75] shadow-[0_6px_16px_rgba(11,122,117,0.14)] ring-2 ring-[#00bfa6]/35'
+                  : 'border-[#d7eae5] hover:border-[#8fc7bb]'
               }`}
             >
-              <div className="text-xs font-bold text-[#173f4a]">{displayCopy(b.label)}</div>
-              <p className="mt-0.5 text-[11px] text-[#5c787b]">{displayCopy(b.detail)}</p>
-            </div>
+              <div className="mb-1 flex items-center gap-1.5">
+                <span className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-md text-[9.5px] font-extrabold ${accent.badge}`}>
+                  {idx + 1}
+                </span>
+                <span className="min-w-0 text-[11px] font-extrabold leading-tight text-[#173f4a]">{displayCopy(b.label)}</span>
+              </div>
+              <p className="text-[10.5px] leading-snug text-[#4f6f73]">{displayCopy(b.detail)}</p>
+            </motion.div>
           )
         })}
       </div>

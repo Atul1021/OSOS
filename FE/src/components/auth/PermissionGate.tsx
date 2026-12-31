@@ -51,6 +51,7 @@ export const SIDEBAR_PERMISSION_MAP: Record<string, string> = {
   'Quizzes & Homework': 'assessments:view',
   Quizzes: 'assessments:view',
   Homework: 'assessments:view',
+  'Assignment / Homework': 'assessments:view',
   Attendance: 'attendance:view',
 }
 
