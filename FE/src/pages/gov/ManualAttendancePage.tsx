@@ -238,12 +238,9 @@ export function ManualAttendancePage() {
         if (!gradeId && res.grades?.length) {
           setGradeId(res.grades[0].id)
         }
-        if (!subjectId && res.subjects?.length) {
-          setSubjectId(res.subjects[0].id)
-        }
       })
       .catch(() => {})
-  }, [stateId, districtId, blockId, academicSessionId, schoolId, gradeId, subjectId])
+  }, [stateId, districtId, blockId, academicSessionId, schoolId, gradeId])
 
   const selectedSession = sessions.find((s) => s.id === academicSessionId) ?? null
   const selectedCentre = centres.find((c) => c.id === schoolId) ?? null
@@ -269,7 +266,7 @@ export function ManualAttendancePage() {
   )
 
   const loadStudents = useCallback(async () => {
-    if (!academicSessionId || !schoolId || !gradeId || !subjectId || !attendanceDate) return
+    if (!academicSessionId || !schoolId || !gradeId || !attendanceDate) return
     const dErr = validateDate(attendanceDate)
     if (dErr) {
       setDateError(dErr)
@@ -345,8 +342,14 @@ export function ManualAttendancePage() {
   }, [activeTab, loadDailySummary])
 
   const handleProceed = () => {
-    if (!academicSessionId || !schoolId || !gradeId || !subjectId || !attendanceDate) {
-      setError(ui('manualAttendance.selectRequired'))
+    const missing: string[] = []
+    if (!academicSessionId) missing.push(ui('manualAttendance.academicSession'))
+    if (!schoolId) missing.push(ui('manualAttendance.centre'))
+    if (!gradeId) missing.push(ui('manualAttendance.class'))
+    if (!attendanceDate) missing.push(ui('manualAttendance.attendanceDate'))
+
+    if (missing.length > 0) {
+      setError(`Please select ${missing.join(', ')}.`)
       return
     }
     const dErr = validateDate(attendanceDate)
@@ -386,7 +389,7 @@ export function ManualAttendancePage() {
         academicSessionId,
         schoolId,
         gradeId,
-        subjectId,
+        subjectId: subjectId || null,
         attendanceDate,
         mode: alreadyMarked ? 'UPDATE' : 'CREATE',
         items: students.map((s) => ({
@@ -500,7 +503,7 @@ export function ManualAttendancePage() {
               showSubject
               allowAllCentre={false}
               allowAllClass={false}
-              allowAllSubject={false}
+              allowAllSubject={true}
               labels={{
                 session: ui('manualAttendance.academicSession'),
                 state: ui('manualAttendance.state'),
@@ -535,7 +538,7 @@ export function ManualAttendancePage() {
                 <div>
                   <div className="text-[10px] font-semibold text-[#0B7A75] uppercase">Class &amp; Subject</div>
                   <div className="font-semibold text-slate-900">
-                    {selectedGrade?.name ?? '—'} · {selectedSubject?.name ?? '—'}
+                    {selectedGrade?.name ?? '—'} · {selectedSubject?.name ?? 'All Subjects'}
                   </div>
                 </div>
                 <div>
@@ -603,7 +606,7 @@ export function ManualAttendancePage() {
                 <div>
                   <div className="text-[10px] font-semibold text-[#0B7A75] uppercase">{ui('manualAttendance.class')} &amp; {ui('manualAttendance.subject')}</div>
                   <div className="font-bold text-slate-900">
-                    {selectedGrade?.name ?? '—'} · {selectedSubject?.name ?? '—'}
+                    {selectedGrade?.name ?? '—'} · {selectedSubject?.name ?? 'All Subjects'}
                   </div>
                 </div>
                 <div>

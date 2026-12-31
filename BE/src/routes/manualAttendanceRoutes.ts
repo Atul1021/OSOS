@@ -12,7 +12,7 @@ const saveAttendanceSchema = z.object({
   academicSessionId: z.string().trim().min(1, 'Academic Session is required.'),
   schoolId: z.string().trim().min(1, 'Centre is required.'),
   gradeId: z.string().trim().min(1, 'Class is required.'),
-  subjectId: z.string().trim().min(1, 'Subject is required.'),
+  subjectId: z.string().trim().optional().nullable(),
   attendanceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Attendance Date must be YYYY-MM-DD.'),
   mode: z.enum(['CREATE', 'UPDATE', 'UPSERT']).default('UPSERT'),
   items: z
@@ -179,16 +179,17 @@ manualAttendanceRouter.get('/students', requireAuth, requirePermission('attendan
   const academicSessionId = String(req.query.academicSessionId ?? '').trim()
   const schoolId = scope.schoolId ?? String(req.query.schoolId ?? '').trim()
   const gradeId = String(req.query.gradeId ?? '').trim()
-  const subjectId = String(req.query.subjectId ?? '').trim()
+  const rawSubjectId = String(req.query.subjectId ?? '').trim()
+  const subjectId = rawSubjectId && rawSubjectId !== 'ALL' ? rawSubjectId : null
   const attendanceDateStr = String(req.query.attendanceDate ?? getTodayDateOnly()).trim()
   const search = String(req.query.search ?? '').trim()
   const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1)
   const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit ?? '20'), 10) || 20))
 
-  if (!academicSessionId || !schoolId || !gradeId || !subjectId) {
+  if (!academicSessionId || !schoolId || !gradeId) {
     res.status(400).json({
       ok: false,
-      error: 'Academic Session, Centre, Class, and Subject are required.',
+      error: 'Academic Session, Centre, and Class are required.',
     })
     return
   }
@@ -215,10 +216,14 @@ manualAttendanceRouter.get('/students', requireAuth, requirePermission('attendan
     status: 'ACTIVE',
     student: {
       status: 'ACTIVE',
-      OR: [
-        { subjectMappings: { some: { subjectId } } },
-        { subjectMappings: { none: {} } },
-      ],
+      ...(subjectId
+        ? {
+            OR: [
+              { subjectMappings: { some: { subjectId } } },
+              { subjectMappings: { none: {} } },
+            ],
+          }
+        : {}),
       ...(search
         ? {
             AND: [
@@ -272,7 +277,7 @@ manualAttendanceRouter.get('/students', requireAuth, requirePermission('attendan
               },
             },
             manualAttendances: {
-              where: { schoolId, subjectId, attendanceDate },
+              where: { schoolId, subjectId: (subjectId ?? null) as never, attendanceDate },
               take: 1,
             },
           },
@@ -282,7 +287,13 @@ manualAttendanceRouter.get('/students', requireAuth, requirePermission('attendan
   ])
 
   const existingAny = await prisma.manualAttendance.count({
-    where: { academicSessionId, schoolId, gradeId, subjectId, attendanceDate },
+    where: {
+      academicSessionId,
+      schoolId,
+      gradeId,
+      subjectId: (subjectId ?? null) as never,
+      attendanceDate,
+    },
   })
 
   const items = enrollments.map((e) => {
@@ -353,6 +364,7 @@ manualAttendanceRouter.post('/save', requireAuth, async (req, res) => {
     return
   }
 
+  const normalizedSubjectId = d.subjectId && d.subjectId !== 'ALL' ? d.subjectId : null
   const attendanceDate = parseDateOnly(d.attendanceDate)
   const studentIds = Array.from(new Set(d.items.map((i) => i.studentId)))
 
@@ -365,7 +377,7 @@ manualAttendanceRouter.post('/save', requireAuth, async (req, res) => {
       where: {
         studentId: { in: studentIds },
         schoolId: d.schoolId,
-        subjectId: d.subjectId,
+        subjectId: (normalizedSubjectId ?? null) as never,
         attendanceDate,
       },
     }),
@@ -439,7 +451,7 @@ manualAttendanceRouter.post('/save', requireAuth, async (req, res) => {
             districtId: school.districtId,
             blockId: school.blockId,
             gradeId: d.gradeId,
-            subjectId: d.subjectId,
+            subjectId: (normalizedSubjectId ?? null) as never,
             studentId: student.id,
             usid,
             attendanceDate,
@@ -477,7 +489,7 @@ manualAttendanceRouter.post('/save', requireAuth, async (req, res) => {
       attendanceDate: d.attendanceDate,
       schoolId: d.schoolId,
       gradeId: d.gradeId,
-      subjectId: d.subjectId,
+      subjectId: normalizedSubjectId,
       createdCount,
       updatedCount,
     },
@@ -510,7 +522,7 @@ manualAttendanceRouter.get('/daily-summary', requireAuth, requirePermission('att
   if (blockId) where.blockId = blockId
   if (schoolId) where.schoolId = schoolId
   if (gradeId) where.gradeId = gradeId
-  if (subjectId) where.subjectId = subjectId
+  if (subjectId && subjectId !== 'ALL') where.subjectId = subjectId
 
   const rows = await prisma.manualAttendance.findMany({
     where,
@@ -548,7 +560,7 @@ manualAttendanceRouter.get('/daily-summary', requireAuth, requirePermission('att
 
   for (const r of rows) {
     const dateStr = r.attendanceDate.toISOString().slice(0, 10)
-    const key = `${dateStr}|${r.schoolId}|${r.gradeId}|${r.subjectId}`
+    const key = `${dateStr}|${r.schoolId}|${r.gradeId}|${r.subjectId ?? 'ALL'}`
     let entry = grouped.get(key)
     if (!entry) {
       entry = {
@@ -560,8 +572,8 @@ manualAttendanceRouter.get('/daily-summary', requireAuth, requirePermission('att
         centreName: r.school.name,
         gradeId: r.gradeId,
         gradeName: r.grade.name,
-        subjectId: r.subjectId,
-        subjectName: r.subject.name,
+        subjectId: r.subjectId ?? '',
+        subjectName: r.subject?.name ?? 'All Subjects',
         total: 0,
         present: 0,
         absent: 0,
@@ -618,7 +630,7 @@ manualAttendanceRouter.get(
         status: r.status,
         centreName: r.school.name,
         gradeName: r.grade.name,
-        subjectName: r.subject.name,
+        subjectName: r.subject?.name ?? 'All Subjects',
         markedByName: r.updatedByName ?? r.markedByName ?? 'Admin',
         updatedAt: r.updatedAt.toISOString(),
       })),

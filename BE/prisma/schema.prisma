@@ -3190,7 +3190,7 @@ model ManualAttendance {
   districtId        String?
   blockId           String?
   gradeId           String
-  subjectId         String
+  subjectId         String?
   studentId         String
   usid              String
   attendanceDate    DateTime @db.Date
@@ -3207,7 +3207,7 @@ model ManualAttendance {
   district        District?                 @relation(fields: [districtId], references: [id], onDelete: SetNull)
   block           Block?                    @relation(fields: [blockId], references: [id], onDelete: SetNull)
   grade           Grade                     @relation(fields: [gradeId], references: [id], onDelete: Restrict)
-  subject         Subject                   @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  subject         Subject?                  @relation(fields: [subjectId], references: [id], onDelete: SetNull)
   student         StudentProfile            @relation(fields: [studentId], references: [id], onDelete: Cascade)
   markedBy        User?                     @relation(fields: [markedById], references: [id], onDelete: SetNull)
   history         ManualAttendanceHistory[]
